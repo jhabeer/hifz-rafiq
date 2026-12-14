@@ -1,0 +1,563 @@
+(function () {
+  "use strict";
+  var L = window.HifzLib;
+  var SURAHS = window.SURAHS;
+  var TOTAL_AYAHS = 6236;
+  var API = "https://api.alquran.cloud/v1/surah/";
+  var AUDIO = "https://cdn.islamic.network/quran/audio/128/ar.alafasy/";
+  var KEY = "hifzrafiq.v1";
+
+  function $(id) { return document.getElementById(id); }
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function today() { return L.dateStr(new Date()); }
+  function arNum(n) { return String(n).replace(/\d/g, function (d) { return "٠١٢٣٤٥٦٧٨٩"[d]; }); }
+  function surahOf(n) { return SURAHS[n - 1]; }
+  function globalNo(s, a) { return surahOf(s).s + a - 1; }
+  function key(s, a) { return s + ":" + a; }
+  function ref(s, a) { return surahOf(s).en + ", ayah " + a; }
+
+  // ---------- storage ----------
+  var state = load();
+  function defaults() {
+    return { v: 1, settings: { daily: 5, repeat: 3 }, plan: { surah: 1, ayah: 1 }, memorised: {}, days: [], current: { surah: 1, ayah: 1 } };
+  }
+  function load() {
+    var d = defaults();
+    try {
+      var raw = JSON.parse(localStorage.getItem(KEY) || "null");
+      if (raw && typeof raw === "object") {
+        d.settings = Object.assign(d.settings, raw.settings || {});
+        d.plan = Object.assign(d.plan, raw.plan || {});
+        d.memorised = raw.memorised || {};
+        d.days = Array.isArray(raw.days) ? raw.days : [];
+        d.current = Object.assign(d.current, raw.current || {});
+      }
+    } catch (e) { /* ignore */ }
+    return d;
+  }
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { toast("Could not save your progress on this device."); } }
+  function markStudied() { var t = today(); if (state.days.indexOf(t) < 0) { state.days.push(t); state.days = state.days.slice(-400); } }
+
+  var toastTimer;
+  function toast(msg) {
+    var t = $("toast"); t.textContent = msg; t.hidden = false;
+    clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.hidden = true; }, 2800);
+  }
+
+  // ---------- surah text (cached) ----------
+  var memCache = {};
+  function getSurah(n) {
+    if (memCache[n]) return Promise.resolve(memCache[n]);
+    try {
+      var c = JSON.parse(localStorage.getItem("hr.s." + n) || "null");
+      if (c && c.ar && c.ar.length === surahOf(n).c) { memCache[n] = c; return Promise.resolve(c); }
+    } catch (e) { /* ignore */ }
+    return fetch(API + n + "/editions/quran-uthmani,en.sahih").then(function (r) {
+      if (!r.ok) throw new Error("http " + r.status);
+      return r.json();
+    }).then(function (j) {
+      var ar = j.data[0].ayahs.map(function (a) { return a.text; });
+      var en = j.data[1].ayahs.map(function (a) { return a.text.replace(/\s*[–—]+\s*/g, ", ").replace(/\s+-+\s+/g, ", ").replace(/[\s,]*-+\s*$/, ".").replace(/,\s*,/g, ","); });
+      ar = ar.map(function (t, i) { return L.stripBismillah(t, n, i + 1); });
+      var out = { ar: ar, en: en };
+      memCache[n] = out;
+      try { localStorage.setItem("hr.s." + n, JSON.stringify(out)); } catch (e) { /* quota */ }
+      return out;
+    });
+  }
+  function offlineMsg() { return "Could not load this surah. Please check your internet connection and try again."; }
+
+  // ---------- audio ----------
+  var audio = new Audio();
+  audio.preload = "auto";
+  var queue = [], qi = 0, playingCb = null, playToken = 0;
+  function stopAudio() {
+    playToken++; queue = []; audio.pause();
+    if (playingCb) playingCb(null);
+    document.querySelectorAll(".item.playing").forEach(function (n) { n.classList.remove("playing"); });
+  }
+  // items: [{s, a}], repeat: times per ayah
+  function playList(items, repeat, onChange) {
+    stopAudio();
+    var token = playToken;
+    queue = [];
+    items.forEach(function (it) { for (var r = 0; r < repeat; r++) queue.push(it); });
+    qi = 0; playingCb = onChange || null;
+    function next() {
+      if (token !== playToken) return;
+      if (qi >= queue.length) { if (playingCb) playingCb(null); playingCb = null; return; }
+      var it = queue[qi++];
+      if (playingCb) playingCb(it);
+      audio.src = AUDIO + globalNo(it.s, it.a) + ".mp3";
+      var p = audio.play();
+      if (p && p.catch) p.catch(function () { if (token === playToken) { toast("Audio could not play. Audio needs an internet connection."); stopAudio(); } });
+    }
+    audio.onended = next;
+    audio.onerror = function () { if (token === playToken) { toast("Audio could not load. Audio needs an internet connection."); stopAudio(); } };
+    next();
+  }
+
+  // ---------- word rendering with hiding ----------
+  function seeded(seed) { var x = seed >>> 0; return function () { x = (x * 1664525 + 1013904223) >>> 0; return x / 4294967296; }; }
+  function hash(str) { var h = 2166136261; for (var i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
+  function hiddenSet(n, level, seed) {
+    var idx = []; for (var i = 0; i < n; i++) idx.push(i);
+    var rnd = seeded(seed);
+    for (var j = n - 1; j > 0; j--) { var k = Math.floor(rnd() * (j + 1)); var t = idx[j]; idx[j] = idx[k]; idx[k] = t; }
+    var count = level >= 1 ? n : Math.round(n * level);
+    if (level > 0 && count < 1) count = 1;
+    var set = {}; for (var m = 0; m < count; m++) set[idx[m]] = true;
+    return set;
+  }
+  function renderWords(box, text, level, seedStr, endNo) {
+    box.textContent = "";
+    var ws = L.words(text);
+    var hid = hiddenSet(ws.length, level, hash(seedStr));
+    ws.forEach(function (w, i) {
+      var sp = el("span", "w" + (hid[i] ? " hid" : ""), w.text);
+      if (hid[i]) sp.addEventListener("click", function () { sp.classList.remove("hid"); });
+      box.appendChild(sp); box.appendChild(document.createTextNode(" "));
+    });
+    if (endNo) box.appendChild(el("span", "w", "﴿" + arNum(endNo) + "﴾"));
+  }
+
+  // ---------- tabs ----------
+  var TABS = ["today", "memorise", "recite", "revise", "about"];
+  function showTab(name) {
+    if (TABS.indexOf(name) < 0) name = "today";
+    TABS.forEach(function (t) { $("tab-" + t).hidden = t !== name; });
+    document.querySelectorAll(".tabbar button").forEach(function (b) { b.classList.toggle("active", b.dataset.tab === name); });
+    if (location.hash !== "#" + name) history.replaceState(null, "", "#" + name);
+    window.scrollTo(0, 0);
+    if (name === "today") renderToday();
+    if (name === "memorise") renderMemorise();
+    if (name === "recite") renderRecite();
+    if (name === "revise") renderRevise();
+    if (name === "about") renderAbout();
+  }
+  document.querySelectorAll(".tabbar button").forEach(function (b) { b.addEventListener("click", function () { stopAudio(); showTab(b.dataset.tab); }); });
+
+  // ---------- selects ----------
+  function fillSurahSelect(sel, value) {
+    if (!sel.options.length) SURAHS.forEach(function (s) { var o = el("option", null, s.n + ". " + s.en + " (" + s.tr + ")"); o.value = s.n; sel.appendChild(o); });
+    sel.value = value;
+  }
+  function fillAyahSelect(sel, surah, value) {
+    sel.textContent = "";
+    for (var a = 1; a <= surahOf(surah).c; a++) { var o = el("option", null, String(a)); o.value = a; sel.appendChild(o); }
+    sel.value = value || 1;
+  }
+  function fillNumbers(sel, from, to, value) {
+    sel.textContent = "";
+    for (var i = from; i <= to; i++) { var o = el("option", null, String(i)); o.value = i; sel.appendChild(o); }
+    sel.value = value;
+  }
+
+  // ---------- progress helpers ----------
+  function memCount() { return Object.keys(state.memorised).length; }
+  function dueItems() {
+    var t = today();
+    return Object.keys(state.memorised).filter(function (k) { return L.isDue(state.memorised[k], t); })
+      .sort(function (a, b) { return state.memorised[a].due < state.memorised[b].due ? -1 : state.memorised[a].due > state.memorised[b].due ? 1 : 0; })
+      .map(function (k) { var p = k.split(":"); return { s: +p[0], a: +p[1], k: k }; });
+  }
+  function memorisedToday() {
+    var t = today();
+    return Object.keys(state.memorised).filter(function (k) { return state.memorised[k].added === t; }).length;
+  }
+  function nextNew(count) {
+    var out = [], s = state.plan.surah, a = state.plan.ayah;
+    a = Math.max(1, Math.min(a, surahOf(s).c));
+    while (out.length < count && s <= 114) {
+      if (!state.memorised[key(s, a)]) out.push({ s: s, a: a });
+      a++;
+      if (a > surahOf(s).c) { s++; a = 1; }
+    }
+    return out;
+  }
+  function updateStreak() {
+    var n = L.streak(state.days, today());
+    $("streakPill").textContent = n + (n === 1 ? " day streak" : " day streak");
+    $("todayStreak").textContent = n;
+    return n;
+  }
+
+  // ---------- TODAY ----------
+  function renderToday() {
+    var target = state.settings.daily, done = memorisedToday();
+    $("todayNew").textContent = done + " of " + target;
+    $("todayBar").style.width = Math.min(100, Math.round(done / target * 100)) + "%";
+    var due = dueItems();
+    $("todayDue").textContent = due.length;
+    updateStreak();
+    fillNumbers($("dailyTarget"), 1, 30, target);
+    fillSurahSelect($("planSurah"), state.plan.surah);
+    $("planAyah").value = state.plan.ayah;
+
+    var list = $("todayList"); list.textContent = "";
+    var left = Math.max(0, target - done);
+    if (left === 0) list.appendChild(el("div", "card empty", "You reached your target for today. Well done! You can raise it in My plan below."));
+    nextNew(left).forEach(function (it) {
+      var row = el("div", "item");
+      var head = el("div", "item-head");
+      head.appendChild(el("span", "badge", surahOf(it.s).n + ":" + it.a));
+      var acts = el("div", "item-actions");
+      var play = el("button", "btn small ghost", "Listen"); play.onclick = function () { playList([it], 1); };
+      var study = el("button", "btn small", "Study"); study.onclick = function () { openStudy(it.s, it.a); };
+      acts.appendChild(play); acts.appendChild(study); head.appendChild(acts);
+      row.appendChild(head);
+      row.appendChild(el("div", "muted", surahOf(it.s).en + ", ayah " + it.a));
+      list.appendChild(row);
+    });
+
+    var rv = $("todayRevise"); rv.textContent = "";
+    if (due.length) {
+      rv.appendChild(el("div", null, due.length + (due.length === 1 ? " ayah is" : " ayahs are") + " ready for revision."));
+      var b = el("button", "btn", "Start revision"); b.style.marginTop = "10px"; b.onclick = function () { showTab("revise"); };
+      rv.appendChild(b);
+    } else {
+      rv.appendChild(el("div", "muted", memCount() ? "Nothing is due right now. Come back tomorrow." : "Once you memorise an ayah, it will come back here for revision."));
+    }
+  }
+  $("savePlan").onclick = function () {
+    var s = +$("planSurah").value, a = Math.max(1, Math.min(+$("planAyah").value || 1, surahOf(s).c));
+    state.plan = { surah: s, ayah: a };
+    state.settings.daily = +$("dailyTarget").value;
+    save(); toast("Plan saved."); renderToday();
+  };
+  $("planSurah").onchange = function () { $("planAyah").value = 1; };
+
+  // ---------- MEMORISE ----------
+  var curSurah = state.current.surah, memToken = 0;
+  function renderMemorise() {
+    fillSurahSelect($("surahSelect"), curSurah);
+    fillNumbers($("repeatSel"), 1, 10, state.settings.repeat);
+    loadSurahList();
+  }
+  function loadSurahList() {
+    var s = surahOf(curSurah), token = ++memToken;
+    $("surahMeta").textContent = s.tr + ", " + s.c + " ayahs";
+    fillAyahSelect($("rangeFrom"), curSurah, 1);
+    fillAyahSelect($("rangeTo"), curSurah, s.c);
+    var list = $("ayahList"); list.textContent = "";
+    list.appendChild(el("div", "empty", "Loading..."));
+    getSurah(curSurah).then(function (data) {
+      if (token !== memToken) return;
+      list.textContent = "";
+      $("bismillah").hidden = !(curSurah !== 1 && curSurah !== 9);
+      data.ar.forEach(function (txt, i) {
+        var a = i + 1, k = key(curSurah, a), isMem = !!state.memorised[k];
+        var row = el("div", "item" + (isMem ? " mem" : "")); row.id = "ay-" + a;
+        var head = el("div", "item-head");
+        head.appendChild(el("span", "badge" + (isMem ? " done" : ""), String(a)));
+        var acts = el("div", "item-actions");
+        var play = el("button", "btn small ghost", "Listen"); play.onclick = function () { playList([{ s: curSurah, a: a }], state.settings.repeat, markPlaying); };
+        var study = el("button", "btn small", "Study"); study.onclick = function () { openStudy(curSurah, a); };
+        acts.appendChild(play); acts.appendChild(study); head.appendChild(acts);
+        row.appendChild(head);
+        var ar = el("div", "arabic", txt + " ﴿" + arNum(a) + "﴾"); ar.lang = "ar"; ar.dir = "rtl";
+        row.appendChild(ar);
+        var en = el("div", "en", data.en[i]); en.className = "en en-line"; en.hidden = !$("showEnglish").checked;
+        row.appendChild(en);
+        list.appendChild(row);
+      });
+    }).catch(function () {
+      if (token !== memToken) return;
+      list.textContent = ""; $("bismillah").hidden = true;
+      var box = el("div", "card empty", offlineMsg());
+      var b = el("button", "btn", "Try again"); b.style.marginTop = "10px"; b.onclick = loadSurahList; box.appendChild(b);
+      list.appendChild(box);
+    });
+  }
+  function markPlaying(it) {
+    document.querySelectorAll(".item.playing").forEach(function (n) { n.classList.remove("playing"); });
+    if (it && it.s === curSurah) { var n = $("ay-" + it.a); if (n) { n.classList.add("playing"); n.scrollIntoView({ block: "center", behavior: "smooth" }); } }
+  }
+  $("surahSelect").onchange = function () { stopAudio(); curSurah = +$("surahSelect").value; state.current = { surah: curSurah, ayah: 1 }; save(); loadSurahList(); };
+  $("repeatSel").onchange = function () { state.settings.repeat = +$("repeatSel").value; save(); };
+  $("showEnglish").onchange = function () { document.querySelectorAll(".en-line").forEach(function (n) { n.hidden = !$("showEnglish").checked; }); };
+  $("playRange").onclick = function () {
+    var f = +$("rangeFrom").value, t = +$("rangeTo").value;
+    if (t < f) { toast("The last ayah must come after the first ayah."); return; }
+    var items = []; for (var a = f; a <= t; a++) items.push({ s: curSurah, a: a });
+    playList(items, +$("repeatSel").value, markPlaying);
+  };
+  $("stopAudio").onclick = stopAudio;
+
+  // ---------- STUDY overlay ----------
+  var study = { s: 1, a: 1, level: 0, seed: 1, text: "", en: "" };
+  function openStudy(s, a) {
+    stopAudio();
+    study.s = s; study.a = a; study.level = 0; study.seed = 1;
+    $("study").hidden = false; document.body.style.overflow = "hidden";
+    fillNumbers($("studyRepeat"), 1, 10, state.settings.repeat);
+    loadStudy();
+  }
+  function loadStudy() {
+    $("studyTitle").textContent = ref(study.s, study.a);
+    $("studyText").textContent = "Loading..."; $("studyEn").textContent = "";
+    var s = study.s, a = study.a;
+    getSurah(s).then(function (d) {
+      if (s !== study.s || a !== study.a) return;
+      study.text = d.ar[a - 1]; study.en = d.en[a - 1];
+      $("studyEn").textContent = study.en;
+      paintStudy(); paintStudyMem();
+    }).catch(function () { $("studyText").textContent = offlineMsg(); });
+    document.querySelectorAll("#studyLevels .chip[data-level]").forEach(function (c) { c.classList.toggle("active", +c.dataset.level === study.level); });
+    state.current = { surah: s, ayah: a }; save();
+  }
+  function paintStudy() { renderWords($("studyText"), study.text, study.level, study.s + ":" + study.a + ":" + study.seed, study.a); }
+  function paintStudyMem() {
+    var m = !!state.memorised[key(study.s, study.a)];
+    $("studyMem").textContent = m ? "Memorised. Tap to undo" : "Mark as memorised";
+    $("studyMem").className = m ? "btn good" : "btn";
+  }
+  function closeStudy() { stopAudio(); $("study").hidden = true; document.body.style.overflow = ""; refreshCurrent(); }
+  function refreshCurrent() {
+    TABS.forEach(function (t) { if (!$("tab-" + t).hidden) showTabRefresh(t); });
+  }
+  function showTabRefresh(t) {
+    if (t === "today") renderToday();
+    if (t === "memorise") { var y = window.scrollY; renderMemorise(); setTimeout(function () { window.scrollTo(0, y); }, 150); }
+    if (t === "recite") renderRecite();
+    if (t === "revise") renderRevise();
+  }
+  document.querySelectorAll("#studyLevels .chip[data-level]").forEach(function (c) {
+    c.onclick = function () {
+      study.level = +c.dataset.level;
+      document.querySelectorAll("#studyLevels .chip[data-level]").forEach(function (x) { x.classList.toggle("active", x === c); });
+      paintStudy();
+    };
+  });
+  $("studyShuffle").onclick = function () { study.seed++; if (study.level === 0) { study.level = 0.5; document.querySelectorAll("#studyLevels .chip[data-level]").forEach(function (x) { x.classList.toggle("active", +x.dataset.level === 0.5); }); } paintStudy(); };
+  $("studyClose").onclick = closeStudy;
+  $("studyPlay").onclick = function () { playList([{ s: study.s, a: study.a }], +$("studyRepeat").value); };
+  $("studyStop").onclick = stopAudio;
+  $("studyRepeat").onchange = function () { state.settings.repeat = +$("studyRepeat").value; save(); };
+  function stepStudy(d) {
+    var s = study.s, a = study.a + d;
+    if (a < 1) { if (s === 1) return; s--; a = surahOf(s).c; }
+    else if (a > surahOf(s).c) { if (s === 114) return; s++; a = 1; }
+    stopAudio(); study.s = s; study.a = a; study.seed = 1; loadStudy();
+  }
+  $("studyPrev").onclick = function () { stepStudy(-1); };
+  $("studyNext").onclick = function () { stepStudy(1); };
+  $("studyRecite").onclick = function () { state.current = { surah: study.s, ayah: study.a }; save(); closeStudy(); showTab("recite"); };
+  $("studyMem").onclick = function () {
+    var k = key(study.s, study.a);
+    if (state.memorised[k]) { delete state.memorised[k]; toast("Removed from memorised."); }
+    else { state.memorised[k] = L.newItem(today()); markStudied(); toast("Marked as memorised. It will come back for revision tomorrow."); }
+    save(); paintStudyMem(); updateStreak();
+  };
+  $("study").addEventListener("click", function (e) { if (e.target === $("study")) closeStudy(); });
+
+  // ---------- RECITE ----------
+  var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  var rec = null, recText = "", recBusy = false;
+  function renderRecite() {
+    var c = state.current;
+    fillSurahSelect($("recSurah"), c.surah);
+    fillAyahSelect($("recAyah"), c.surah, c.ayah);
+    loadRecite();
+  }
+  function loadRecite() {
+    stopRecognition(true);
+    var s = +$("recSurah").value, a = +$("recAyah").value;
+    state.current = { surah: s, ayah: a }; save();
+    $("recResult").hidden = true; $("recStatus").textContent = ""; $("selfCheck").hidden = true;
+    $("recText").textContent = "Loading..."; $("recEn").textContent = "";
+    getSurah(s).then(function (d) {
+      if (+$("recSurah").value !== s || +$("recAyah").value !== a) return;
+      recText = d.ar[a - 1];
+      $("recEn").textContent = d.en[a - 1]; $("recEn").hidden = $("recHide").checked;
+      paintRecText();
+    }).catch(function () { $("recText").textContent = offlineMsg(); recText = ""; });
+    var un = $("recUnsupported");
+    if (!SR) {
+      un.hidden = false;
+      un.textContent = "Voice checking is not available in this browser. For the best experience please open Hifz Rafiq in Chrome on Android. You can still check yourself below: recite out loud, then show the text and decide how you did.";
+      $("recMic").disabled = true; $("selfCheck").hidden = false;
+    } else { un.hidden = true; $("recMic").disabled = false; }
+  }
+  function paintRecText() {
+    if ($("recHide").checked) { $("recText").textContent = "﴿ " + arNum(+$("recAyah").value) + " ﴾  Recite from memory"; $("recText").style.fontSize = "1.3rem"; $("recText").style.textAlign = "center"; }
+    else { $("recText").style.fontSize = ""; $("recText").style.textAlign = ""; renderWords($("recText"), recText, 0, "r", +$("recAyah").value); }
+  }
+  $("recSurah").onchange = function () { fillAyahSelect($("recAyah"), +$("recSurah").value, 1); loadRecite(); };
+  $("recAyah").onchange = loadRecite;
+  $("recHide").onchange = function () { $("recEn").hidden = $("recHide").checked; paintRecText(); };
+  function recStep(d) {
+    var s = +$("recSurah").value, a = +$("recAyah").value + d;
+    if (a < 1) { if (s === 1) return; s--; a = surahOf(s).c; } else if (a > surahOf(s).c) { if (s === 114) return; s++; a = 1; }
+    fillSurahSelect($("recSurah"), s); fillAyahSelect($("recAyah"), s, a); loadRecite();
+  }
+  $("recPrev").onclick = function () { recStep(-1); };
+  $("recNext").onclick = function () { recStep(1); };
+  $("recListen").onclick = function () { playList([{ s: +$("recSurah").value, a: +$("recAyah").value }], 1); };
+  $("selfShow").onclick = function () { $("recHide").checked = false; $("recEn").hidden = false; paintRecText(); };
+  $("selfGood").onclick = function () { markStudied(); save(); updateStreak(); toast("Well done. Keep going."); };
+
+  function stopRecognition(silent) {
+    if (rec) { try { rec.onend = null; rec.onerror = null; rec.onresult = null; rec.abort(); } catch (e) { /* ignore */ } rec = null; }
+    recBusy = false; $("recMic").classList.remove("live"); $("recMic").textContent = "Start reciting";
+    if (!silent) $("recStatus").textContent = "";
+  }
+  var ERR = {
+    "not-allowed": "Microphone permission was blocked. Allow the microphone for this site in your browser settings, then try again.",
+    "service-not-allowed": "Voice checking is blocked on this browser. Please try Chrome on Android.",
+    "no-speech": "I did not hear anything. Tap the button and recite a little louder.",
+    "audio-capture": "No microphone was found on this device.",
+    "network": "Voice checking needs an internet connection. Please check your connection and try again.",
+    "language-not-supported": "This browser does not support Arabic voice checking. Please try Chrome on Android."
+  };
+  $("recMic").onclick = function () {
+    if (!SR) return;
+    if (recBusy) { try { rec.stop(); } catch (e) { stopRecognition(); } return; }
+    if (!recText) { toast("The ayah is still loading."); return; }
+    stopAudio();
+    var heardAlts = [], gotError = false;
+    rec = new SR();
+    rec.lang = "ar-SA"; rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 5;
+    rec.onstart = function () { recBusy = true; $("recMic").classList.add("live"); $("recMic").textContent = "Stop"; $("recStatus").textContent = "Listening. Recite the ayah now."; $("recResult").hidden = true; };
+    rec.onresult = function (ev) {
+      var r = ev.results[ev.results.length - 1], alts = [];
+      for (var i = 0; i < r.length; i++) alts.push(r[i].transcript);
+      heardAlts = alts;
+      if (!r.isFinal) $("recStatus").textContent = "Heard: " + alts[0];
+    };
+    rec.onerror = function (ev) { gotError = true; $("recStatus").textContent = ERR[ev.error] || "Something went wrong with voice checking. Please try again."; };
+    rec.onend = function () {
+      var had = heardAlts.length > 0;
+      stopRecognition(true);
+      $("selfCheck").hidden = false;
+      if (had) showResult(heardAlts);
+      else if (!gotError) $("recStatus").textContent = ERR["no-speech"];
+    };
+    try { rec.start(); } catch (e) { stopRecognition(); $("recStatus").textContent = "Could not start the microphone. Please try again."; }
+  };
+  function showResult(alts) {
+    var res = L.bestScore(recText, alts);
+    var box = $("recResult"); box.textContent = ""; box.hidden = false;
+    var head = el("div", "score");
+    head.appendChild(el("div", "muted", res.correct + " of " + res.total + " words correct"));
+    head.appendChild(el("div", "pct " + (res.percent >= 80 ? "hi" : res.percent >= 50 ? "mid" : "lo"), res.percent + "%"));
+    box.appendChild(head);
+    var words = el("div", "arabic"); words.lang = "ar"; words.dir = "rtl";
+    res.words.forEach(function (w) {
+      words.appendChild(el("span", "w " + (w.status === "correct" ? "ok" : w.status === "missed" ? "miss" : "wrong"), w.text));
+      words.appendChild(document.createTextNode(" "));
+    });
+    box.appendChild(words);
+    box.appendChild(el("div", "muted", "Green means correct. Red means missed or different."));
+    var h = el("div", "heard", res.transcript || ""); box.appendChild(h);
+    var msg = res.percent >= 90 ? "Excellent recitation. Masha Allah." : res.percent >= 60 ? "Good effort. Listen again and try the red words." : "Keep practising. Listen to the ayah first, then try again.";
+    $("recStatus").textContent = msg;
+    markStudied(); save(); updateStreak();
+    $("recHide").checked = false; $("recEn").hidden = false;
+  }
+
+  // ---------- REVISE ----------
+  var revQueue = [], revShown = false;
+  function renderRevise() {
+    revQueue = dueItems(); revShown = false;
+    drawRevise();
+    var st = $("reviseStats"); st.textContent = "";
+    var keys = Object.keys(state.memorised);
+    st.appendChild(el("div", null, keys.length + (keys.length === 1 ? " ayah memorised" : " ayahs memorised")));
+    var upcoming = keys.map(function (k) { return state.memorised[k].due; }).filter(function (d) { return d > today(); }).sort();
+    if (upcoming.length) st.appendChild(el("div", "muted", "Next revision: " + upcoming[0]));
+    st.appendChild(el("div", "muted", "Schedule: after 1, 3, 7, 14 and then every 30 days. Forgetting an ayah starts it again from day 1."));
+  }
+  function drawRevise() {
+    var card = $("reviseCard"); card.textContent = "";
+    if (!revQueue.length) {
+      card.appendChild(el("div", "empty", memCount() ? "All caught up. Nothing is due for revision right now." : "You have not memorised any ayahs yet. Mark an ayah as memorised in the Memorise tab and it will appear here."));
+      return;
+    }
+    var it = revQueue[0];
+    var top = el("div", "rev-ref");
+    top.appendChild(el("span", null, ref(it.s, it.a)));
+    top.appendChild(el("span", "muted", revQueue.length + " left"));
+    card.appendChild(top);
+    var box = el("div", "arabic"); box.lang = "ar"; box.dir = "rtl"; box.textContent = "Loading..."; card.appendChild(box);
+    var enBox = el("div", "en"); card.appendChild(enBox);
+    var listen = el("button", "btn ghost"); listen.textContent = "Listen"; listen.style.margin = "10px 0 0"; listen.style.width = "100%";
+    listen.onclick = function () { playList([{ s: it.s, a: it.a }], 1); };
+    card.appendChild(listen);
+    var actions = el("div", "row2"); actions.style.marginTop = "10px";
+    var show = el("button", "btn gold", "Show the ayah");
+    var good = el("button", "btn good", "I remembered");
+    var bad = el("button", "btn bad", "I forgot");
+    actions.appendChild(bad); actions.appendChild(good); card.appendChild(show); show.style.cssText = "width:100%;margin-top:10px"; card.appendChild(actions);
+    var data = null;
+    getSurah(it.s).then(function (d) {
+      data = d;
+      renderWords(box, d.ar[it.a - 1], 1, "rev" + it.k + state.memorised[it.k].reviews, it.a);
+      enBox.textContent = d.en[it.a - 1]; enBox.hidden = true;
+    }).catch(function () { box.textContent = offlineMsg(); });
+    show.onclick = function () { if (!data) return; renderWords(box, data.ar[it.a - 1], 0, "x", it.a); enBox.hidden = false; show.hidden = true; };
+    function answer(ok) {
+      stopAudio();
+      var t = today();
+      state.memorised[it.k] = L.review(state.memorised[it.k], ok, t);
+      markStudied(); save(); updateStreak();
+      toast(ok ? "Great. Next review in " + L.daysBetween(t, state.memorised[it.k].due) + " days." : "No problem. You will see it again tomorrow.");
+      revQueue.shift(); drawRevise();
+    }
+    good.onclick = function () { answer(true); };
+    bad.onclick = function () { answer(false); };
+  }
+
+  // ---------- ABOUT ----------
+  function renderAbout() {
+    $("aboutStats").textContent = memCount() + " ayahs memorised, " + L.streak(state.days, today()) + " day streak, " + state.days.length + " study days in total.";
+    var cached = 0; for (var n = 1; n <= 114; n++) if (localStorage.getItem("hr.s." + n)) cached++;
+    $("offlineMsg").textContent = cached + " of 114 surahs saved on this phone.";
+    $("offlineBar").style.width = Math.round(cached / 114 * 100) + "%";
+  }
+  $("exportBtn").onclick = function () {
+    var blob = new Blob([JSON.stringify({ app: "hifz-rafiq", exported: new Date().toISOString(), data: state }, null, 2)], { type: "application/json" });
+    var a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "hifz-rafiq-progress-" + today() + ".json";
+    document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+    toast("Progress file saved.");
+  };
+  $("importBtn").onclick = function () { $("importFile").click(); };
+  $("importFile").onchange = function () {
+    var f = $("importFile").files[0]; if (!f) return;
+    var r = new FileReader();
+    r.onload = function () {
+      try {
+        var j = JSON.parse(r.result), d = j.data || j;
+        if (!d || typeof d.memorised !== "object") throw new Error("bad");
+        var n = defaults();
+        n.settings = Object.assign(n.settings, d.settings || {}); n.plan = Object.assign(n.plan, d.plan || {});
+        n.memorised = d.memorised; n.days = Array.isArray(d.days) ? d.days : []; n.current = Object.assign(n.current, d.current || {});
+        state = n; save(); toast("Progress imported."); renderAbout(); updateStreak();
+      } catch (e) { toast("That file is not a Hifz Rafiq progress file."); }
+      $("importFile").value = "";
+    };
+    r.readAsText(f);
+  };
+  $("offlineBtn").onclick = function () {
+    var btn = $("offlineBtn"), n = 0, failed = 0;
+    btn.disabled = true;
+    function next() {
+      if (n >= 114) { btn.disabled = false; $("offlineMsg").textContent = failed ? failed + " surahs could not be saved. Try again later." : "All surahs are saved on this phone."; return; }
+      n++;
+      $("offlineMsg").textContent = "Saving surah " + n + " of 114...";
+      $("offlineBar").style.width = Math.round(n / 114 * 100) + "%";
+      getSurah(n).then(next, function () { failed++; next(); });
+    }
+    next();
+  };
+  var deferredInstall = null;
+  window.addEventListener("beforeinstallprompt", function (e) { e.preventDefault(); deferredInstall = e; $("installBtn").hidden = false; });
+  $("installBtn").onclick = function () { if (deferredInstall) { deferredInstall.prompt(); deferredInstall = null; $("installBtn").hidden = true; } };
+
+  // ---------- start ----------
+  if ("serviceWorker" in navigator) window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js").catch(function () { /* ignore */ }); });
+  window.addEventListener("hashchange", function () { showTab(location.hash.replace("#", "")); });
+  window.__hifz = { state: function () { return state; }, getSurah: getSurah };
+  updateStreak();
+  showTab(location.hash.replace("#", "") || "today");
+})();

@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Hifz Rafiq</title>
+<meta name="description" content="Hifz Rafiq is a calm Quran memorisation helper: listen, memorise, recite and revise.">
+<meta name="theme-color" content="#0b3d2e">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Amiri+Quran&family=Scheherazade+New:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="logo" aria-hidden="true"></span><h1>Hifz Rafiq</h1></div>
+  <div class="streak-pill" id="streakPill" title="Study streak">0 day streak</div>
+</header>
+
+<main id="main">
+  <!-- TODAY -->
+  <section class="tab" id="tab-today" aria-labelledby="h-today">
+    <h2 id="h-today">Today</h2>
+    <div class="card hero">
+      <div class="hero-row">
+        <div><div class="big" id="todayNew">0 of 5</div><div class="muted">new ayahs memorised</div></div>
+        <div><div class="big" id="todayDue">0</div><div class="muted">revisions due</div></div>
+        <div><div class="big" id="todayStreak">0</div><div class="muted">day streak</div></div>
+      </div>
+      <div class="bar"><span id="todayBar"></span></div>
+    </div>
+
+    <h3>New portion for today</h3>
+    <div id="todayList" class="list"></div>
+
+    <h3>Revision</h3>
+    <div class="card" id="todayRevise"></div>
+
+    <h3>My plan</h3>
+    <div class="card form">
+      <label>Ayahs to memorise each day
+        <select id="dailyTarget"></select>
+      </label>
+      <label>Start my plan at surah
+        <select id="planSurah"></select>
+      </label>
+      <label>Starting ayah number
+        <input type="number" id="planAyah" min="1" value="1" inputmode="numeric">
+      </label>
+      <button class="btn" id="savePlan">Save my plan</button>
+    </div>
+  </section>
+
+  <!-- MEMORISE -->
+  <section class="tab" id="tab-memorise" aria-labelledby="h-mem" hidden>
+    <h2 id="h-mem">Memorise</h2>
+    <div class="card form">
+      <label>Choose a surah
+        <select id="surahSelect"></select>
+      </label>
+      <div class="surah-meta" id="surahMeta"></div>
+    </div>
+    <div class="card form" id="listenCard">
+      <h3 class="inner">Listen</h3>
+      <div class="row3">
+        <label>From ayah <select id="rangeFrom"></select></label>
+        <label>To ayah <select id="rangeTo"></select></label>
+        <label>Repeat each <select id="repeatSel"></select></label>
+      </div>
+      <div class="row2">
+        <button class="btn" id="playRange">Play range</button>
+        <button class="btn ghost" id="stopAudio">Stop</button>
+      </div>
+      <label class="check"><input type="checkbox" id="showEnglish" checked> Show English</label>
+    </div>
+    <div id="bismillah" class="bismillah" lang="ar" dir="rtl" hidden>بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ</div>
+    <div id="ayahList" class="list"></div>
+  </section>
+
+  <!-- RECITE -->
+  <section class="tab" id="tab-recite" aria-labelledby="h-rec" hidden>
+    <h2 id="h-rec">Recite</h2>
+    <div class="card form">
+      <div class="row2">
+        <label>Surah <select id="recSurah"></select></label>
+        <label>Ayah <select id="recAyah"></select></label>
+      </div>
+      <div class="row2">
+        <button class="btn ghost" id="recPrev">Previous ayah</button>
+        <button class="btn ghost" id="recNext">Next ayah</button>
+      </div>
+      <label class="check"><input type="checkbox" id="recHide" checked> Hide the text while I recite</label>
+    </div>
+    <div class="card">
+      <div id="recText" class="arabic" lang="ar" dir="rtl"></div>
+      <div id="recEn" class="en"></div>
+      <div class="row2">
+        <button class="btn" id="recListen">Listen first</button>
+        <button class="btn mic" id="recMic">Start reciting</button>
+      </div>
+      <div id="recStatus" class="status" role="status" aria-live="polite"></div>
+      <div id="recUnsupported" class="notice" hidden></div>
+      <div id="recResult" class="result" hidden></div>
+      <div id="selfCheck" class="selfcheck" hidden>
+        <div class="muted">Check yourself</div>
+        <div class="row2">
+          <button class="btn ghost" id="selfShow">Show the text</button>
+          <button class="btn" id="selfGood">I recited it well</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- REVISE -->
+  <section class="tab" id="tab-revise" aria-labelledby="h-rev" hidden>
+    <h2 id="h-rev">Revise</h2>
+    <div class="card" id="reviseCard"></div>
+    <div class="card" id="reviseStats"></div>
+  </section>
+
+  <!-- ABOUT -->
+  <section class="tab" id="tab-about" aria-labelledby="h-about" hidden>
+    <h2 id="h-about">About</h2>
+    <div class="card prose">
+      <p><strong>Hifz Rafiq</strong> means a companion for memorising the Quran. It helps you listen, memorise, recite and revise, one ayah at a time.</p>
+      <p>Pick a surah, listen to Sheikh Alafasy, hide words until you know the ayah by heart, then recite it and get colour feedback word by word. Your memorised ayahs come back for revision on a gentle schedule of 1, 3, 7, 14 and 30 days.</p>
+      <p>Recitation checking is a study aid. It listens through your phone and compares what it hears with the ayah. It can make mistakes, so please also recite to a qualified teacher.</p>
+      <p class="muted">Quran text and translation: alquran.cloud (Uthmani script and Saheeh International). Audio: Mishary Alafasy.</p>
+    </div>
+    <div class="card form">
+      <h3 class="inner">Your progress</h3>
+      <div class="muted" id="aboutStats"></div>
+      <div class="row2">
+        <button class="btn" id="exportBtn">Export progress</button>
+        <button class="btn ghost" id="importBtn">Import progress</button>
+      </div>
+      <input type="file" id="importFile" accept="application/json,.json" hidden>
+    </div>
+    <div class="card form">
+      <h3 class="inner">Use offline</h3>
+      <div class="muted">Save every surah on this phone so the text works without internet. Audio still needs internet.</div>
+      <button class="btn" id="offlineBtn">Save all surahs for offline use</button>
+      <div class="bar"><span id="offlineBar"></span></div>
+      <div class="muted" id="offlineMsg"></div>
+      <button class="btn ghost" id="installBtn" hidden>Install Hifz Rafiq on this phone</button>
+    </div>
+  </section>
+</main>
+
+<!-- Study overlay -->
+<div id="study" class="overlay" hidden role="dialog" aria-modal="true" aria-labelledby="studyTitle">
+  <div class="sheet">
+    <div class="sheet-head">
+      <h2 id="studyTitle">Study</h2>
+      <button class="icon-btn" id="studyClose" aria-label="Close">Close</button>
+    </div>
+    <div id="studyText" class="arabic" lang="ar" dir="rtl"></div>
+    <div id="studyEn" class="en"></div>
+    <div class="chips" id="studyLevels">
+      <button class="chip active" data-level="0">Show all</button>
+      <button class="chip" data-level="0.25">Hide 25%</button>
+      <button class="chip" data-level="0.5">Hide 50%</button>
+      <button class="chip" data-level="1">Hide all</button>
+      <button class="chip" id="studyShuffle">Shuffle</button>
+    </div>
+    <div class="muted center">Tap a hidden word to reveal it.</div>
+    <div class="row3">
+      <button class="btn" id="studyPlay">Listen</button>
+      <label class="inline">Repeat <select id="studyRepeat"></select></label>
+      <button class="btn ghost" id="studyStop">Stop</button>
+    </div>
+    <div class="row2">
+      <button class="btn ghost" id="studyPrev">Previous ayah</button>
+      <button class="btn ghost" id="studyNext">Next ayah</button>
+    </div>
+    <div class="row2">
+      <button class="btn ghost" id="studyRecite">Recite this ayah</button>
+      <button class="btn" id="studyMem">Mark as memorised</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+<nav class="tabbar" aria-label="Main">
+  <button data-tab="today" class="active"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.5 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z"/></svg><span>Today</span></button>
+  <button data-tab="memorise"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5C4 4.7 4.7 4 5.5 4H11v15H5.5C4.7 19 4 18.3 4 17.5zM13 4h5.5c.8 0 1.5.7 1.5 1.5v12c0 .8-.7 1.5-1.5 1.5H13z"/></svg><span>Memorise</span></button>
+  <button data-tab="recite"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14a3 3 0 003-3V6a3 3 0 00-6 0v5a3 3 0 003 3zm5-3a5 5 0 01-10 0H5a7 7 0 006 6.9V21h2v-3.1A7 7 0 0019 11z"/></svg><span>Recite</span></button>
+  <button data-tab="revise"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5V2L7 6l5 4V7a5 5 0 11-5 5H5a7 7 0 107-7z"/></svg><span>Revise</span></button>
+  <button data-tab="about"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 100 20 10 10 0 000-20zm1 15h-2v-6h2zm0-8h-2V7h2z"/></svg><span>About</span></button>
+</nav>
+
+<script src="surahs.js"></script>
+<script src="lib.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
