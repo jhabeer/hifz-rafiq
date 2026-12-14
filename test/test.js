@@ -113,4 +113,37 @@ t("streak counts consecutive days", () => {
   assert.strictEqual(L.streak(["2026-12-10"], today), 0);
 });
 
+
+t("speech error codes map to friendly messages", () => {
+  assert.match(L.speechErrorMessage("not-allowed"), /Safari/);
+  assert.match(L.speechErrorMessage("not-allowed"), /Dictation/);
+  assert.ok(L.speechErrorMessage("service-not-allowed").indexOf("not allowed") > -1);
+  assert.match(L.speechErrorMessage("no-speech"), /louder/);
+  assert.match(L.speechErrorMessage("audio-capture"), /No microphone/);
+  assert.match(L.speechErrorMessage("network"), /internet/);
+  assert.match(L.speechErrorMessage("aborted"), /stopped/);
+  assert.match(L.speechErrorMessage("language-not-supported"), /Arabic keyboard/);
+  assert.match(L.speechErrorMessage("weird-thing"), /Error code: weird-thing/);
+  assert.match(L.speechErrorMessage(undefined), /Error code: unknown/);
+  ["not-allowed", "service-not-allowed", "no-speech", "audio-capture", "network", "aborted", "language-not-supported"].forEach((c) => {
+    assert.ok(!/Something went wrong/.test(L.speechErrorMessage(c)));
+    assert.ok(!/[\u2013\u2014]|\s-\s/.test(L.speechErrorMessage(c)), "dash in " + c);
+  });
+});
+
+t("retryable speech errors", () => {
+  assert.ok(L.isRetryableSpeechError("no-speech") && L.isRetryableSpeechError("network") && L.isRetryableSpeechError("aborted"));
+  assert.ok(!L.isRetryableSpeechError("not-allowed") && !L.isRetryableSpeechError("audio-capture"));
+});
+
+t("in app browser detection", () => {
+  assert.ok(L.inAppBrowser("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Twitter for iPhone"));
+  assert.ok(L.inAppBrowser("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 300.0"));
+  assert.ok(L.inAppBrowser("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148"));
+  assert.ok(L.inAppBrowser("Mozilla/5.0 (Linux; Android 13; wv) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36"));
+  assert.ok(!L.inAppBrowser("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"));
+  assert.ok(!L.inAppBrowser("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/120 Mobile/15E148 Safari/604.1"));
+  assert.ok(!L.inAppBrowser("Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36"));
+});
+
 console.log("\n" + passed + " tests passed");

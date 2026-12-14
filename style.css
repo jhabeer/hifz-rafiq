@@ -89,3 +89,6 @@ input[type=checkbox]{width:22px;height:22px;accent-color:var(--g7)}
 .empty{text-align:center;color:var(--muted);padding:10px}
 .rev-ref{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;font-weight:700;color:var(--g8)}
 @media (min-width:700px){main{padding-top:24px}}
+
+.banner{margin:0 0 12px}
+.banner .btn{background:#fff}

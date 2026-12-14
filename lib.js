@@ -171,9 +171,39 @@
     return count;
   }
 
+
+  var IS_IOS_HINT = "On iPhone, open this page in Safari, allow the microphone when asked, and turn on Dictation in Settings, General, Keyboard.";
+  var ERR_MESSAGES = {
+    "not-allowed": "The microphone or voice checking was blocked. " + IS_IOS_HINT + " On Android, allow the microphone for this site in Chrome.",
+    "service-not-allowed": "Voice checking is not allowed in this browser. " + IS_IOS_HINT,
+    "no-speech": "I did not hear anything. Tap Start reciting and recite a bit louder, in a quiet place.",
+    "audio-capture": "No microphone was found on this device. Check that your microphone is connected and not used by another app.",
+    "network": "Voice checking needs an internet connection. Please check your connection and try again.",
+    "aborted": "Voice checking stopped before it finished. Tap Start reciting and try again.",
+    "language-not-supported": "Arabic voice checking is not available on this device. On iPhone, add an Arabic keyboard in Settings, General, Keyboard, Keyboards, then try again."
+  };
+  function speechErrorMessage(code) {
+    if (code && ERR_MESSAGES[code]) return ERR_MESSAGES[code];
+    var c = code ? String(code) : "unknown";
+    return "Voice checking could not finish. Please try again. If it keeps happening, open Hifz Rafiq in Safari or Chrome. Error code: " + c;
+  }
+  function isRetryableSpeechError(code) {
+    return code === "no-speech" || code === "network" || code === "aborted";
+  }
+  function inAppBrowser(ua) {
+    ua = String(ua || "");
+    if (/Twitter|Instagram|FBAN|FBAV|FB_IAB|FBIOS|FB4A|TikTok|musical_ly|BytedanceWebview|Snapchat|LinkedInApp|Line\/|MicroMessenger|Pinterest|GSA\//i.test(ua)) return true;
+    // iPhone or iPad web views inside other apps usually leave out the word Safari.
+    if (/iPhone|iPad|iPod/i.test(ua) && !/Safari/i.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS/i.test(ua)) return true;
+    // Android web views carry "; wv)".
+    if (/Android/i.test(ua) && /; wv\)/i.test(ua)) return true;
+    return false;
+  }
+
   var api = {
     normalise: normalise, words: words, stripBismillah: stripBismillah, similarity: similarity,
     align: align, score: score, bestScore: bestScore,
+    speechErrorMessage: speechErrorMessage, isRetryableSpeechError: isRetryableSpeechError, inAppBrowser: inAppBrowser,
     INTERVALS: INTERVALS, dateStr: dateStr, addDays: addDays, daysBetween: daysBetween,
     newItem: newItem, review: review, isDue: isDue, streak: streak
   };

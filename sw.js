@@ -1,4 +1,4 @@
-const VERSION = "hifz-rafiq-v1";
+const VERSION = "hifz-rafiq-v2";
 const SHELL = ["./", "index.html", "style.css", "app.js", "lib.js", "surahs.js", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/apple-touch-icon.png"];
 
 self.addEventListener("install", (e) => {
@@ -38,9 +38,9 @@ self.addEventListener("fetch", (e) => {
   if (url.hostname === "fonts.googleapis.com" || url.hostname === "fonts.gstatic.com") { e.respondWith(staleWhileRevalidate(req)); return; }
   if (url.origin === self.location.origin) {
     if (req.mode === "navigate") {
-      e.respondWith(caches.match("index.html").then((hit) => hit || fetch(req)).catch(() => caches.match("index.html")));
+      e.respondWith(networkFirst(new Request("index.html")).catch(() => caches.match("index.html")));
       return;
     }
-    e.respondWith(staleWhileRevalidate(req));
+    e.respondWith(networkFirst(req));
   }
 });

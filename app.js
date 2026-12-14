@@ -397,44 +397,129 @@
   $("selfShow").onclick = function () { $("recHide").checked = false; $("recEn").hidden = false; paintRecText(); };
   $("selfGood").onclick = function () { markStudied(); save(); updateStreak(); toast("Well done. Keep going."); };
 
-  function stopRecognition(silent) {
-    if (rec) { try { rec.onend = null; rec.onerror = null; rec.onresult = null; rec.abort(); } catch (e) { /* ignore */ } rec = null; }
+  var session = 0, userStopped = false, stopTimer = null, maxTimer = null;
+  function setMicIdle() {
     recBusy = false; $("recMic").classList.remove("live"); $("recMic").textContent = "Start reciting";
+  }
+  function stopRecognition(silent) {
+    session++;
+    clearTimeout(stopTimer); clearTimeout(maxTimer);
+    if (rec) { try { rec.onend = null; rec.onerror = null; rec.onresult = null; rec.abort(); } catch (e) { /* ignore */ } rec = null; }
+    setMicIdle();
     if (!silent) $("recStatus").textContent = "";
   }
-  var ERR = {
-    "not-allowed": "Microphone permission was blocked. Allow the microphone for this site in your browser settings, then try again.",
-    "service-not-allowed": "Voice checking is blocked on this browser. Please try Chrome on Android.",
-    "no-speech": "I did not hear anything. Tap the button and recite a little louder.",
-    "audio-capture": "No microphone was found on this device.",
-    "network": "Voice checking needs an internet connection. Please check your connection and try again.",
-    "language-not-supported": "This browser does not support Arabic voice checking. Please try Chrome on Android."
-  };
+
+  // Read every alternative from the results. If there is no final result, use the latest interim text.
+  function collectAlts(results) {
+    var finals = [], interim = [];
+    for (var i = 0; i < results.length; i++) {
+      var r = results[i], list = [];
+      for (var j = 0; j < r.length; j++) { var t = (r[j] && r[j].transcript || "").trim(); if (t) list.push(t); }
+      if (r.isFinal) finals.push(list); else interim.push(list);
+    }
+    function combine(groups) {
+      var out = [""];
+      groups.forEach(function (list) {
+        if (!list.length) return;
+        var next = [];
+        out.forEach(function (base) { list.slice(0, 3).forEach(function (t) { next.push((base + " " + t).trim()); }); });
+        out = next.slice(0, 12);
+      });
+      return out.filter(Boolean);
+    }
+    var f = combine(finals);
+    if (f.length) return f;
+    return combine(interim.length ? [interim[interim.length - 1]] : []);
+  }
+
+  function finishSession(alts, code, attempt, mySession) {
+    if (mySession !== session) return;
+    clearTimeout(stopTimer); clearTimeout(maxTimer);
+    rec = null;
+    var retryable = !alts.length && !userStopped && (code ? L.isRetryableSpeechError(code) : true);
+    if (retryable && attempt === 1) {
+      $("recStatus").textContent = "Listening...";
+      setTimeout(function () { if (mySession === session) runAttempt(2, mySession); }, 400);
+      return;
+    }
+    setMicIdle();
+    $("selfCheck").hidden = false;
+    if (alts.length) showResult(alts);
+    else $("recStatus").textContent = L.speechErrorMessage(code || "no-speech");
+  }
+
+  // One attempt with a fresh recognition object.
+  function runAttempt(attempt, mySession) {
+    if (mySession !== session) return;
+    var r;
+    try { r = new SR(); } catch (e) { setMicIdle(); $("recStatus").textContent = L.speechErrorMessage("start-failed"); $("selfCheck").hidden = false; return; }
+    rec = r;
+    var results = null, errCode = null, finished = false;
+    r.lang = "ar-SA"; r.continuous = false; r.interimResults = true; r.maxAlternatives = 3;
+    function done() {
+      if (finished) return;
+      finished = true;
+      var alts = results ? collectAlts(results) : [];
+      finishSession(alts, errCode, attempt, mySession);
+    }
+    r.onstart = function () {
+      if (mySession !== session) return;
+      recBusy = true; $("recMic").classList.add("live"); $("recMic").textContent = "Stop";
+      $("recStatus").textContent = "Listening...";
+    };
+    r.onresult = function (ev) {
+      if (finished) return;
+      results = ev.results;
+      var last = results[results.length - 1];
+      if (last && last[0] && last[0].transcript) $("recStatus").textContent = "Heard: " + last[0].transcript;
+    };
+    r.onerror = function (ev) { if (!finished) errCode = (ev && ev.error) || "unknown"; };
+    r.onend = done;
+    recBusy = true; $("recMic").classList.add("live"); $("recMic").textContent = "Stop";
+    $("recStatus").textContent = "Listening..."; $("recResult").hidden = true;
+    try { r.start(); } catch (e) { errCode = "aborted"; done(); return; }
+    clearTimeout(maxTimer);
+    maxTimer = setTimeout(function () { if (rec === r) { try { r.stop(); } catch (e) { done(); } } }, 30000);
+  }
+
   $("recMic").onclick = function () {
     if (!SR) return;
-    if (recBusy) { try { rec.stop(); } catch (e) { stopRecognition(); } return; }
+    if (recBusy) {
+      // Stop cleanly and score whatever was heard.
+      userStopped = true;
+      var r = rec;
+      $("recStatus").textContent = "Checking your recitation...";
+      if (r) {
+        try { r.stop(); } catch (e) { try { r.abort(); } catch (e2) { /* ignore */ } }
+        var my = session;
+        clearTimeout(stopTimer);
+        stopTimer = setTimeout(function () { if (my === session && rec === r) { try { r.abort(); } catch (e) { /* ignore */ } finishSession([], "aborted", 2, my); } }, 3000);
+      } else if (!userStoppedRetryWait()) { /* between attempts */ }
+      return;
+    }
     if (!recText) { toast("The ayah is still loading."); return; }
     stopAudio();
-    var heardAlts = [], gotError = false;
-    rec = new SR();
-    rec.lang = "ar-SA"; rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 5;
-    rec.onstart = function () { recBusy = true; $("recMic").classList.add("live"); $("recMic").textContent = "Stop"; $("recStatus").textContent = "Listening. Recite the ayah now."; $("recResult").hidden = true; };
-    rec.onresult = function (ev) {
-      var r = ev.results[ev.results.length - 1], alts = [];
-      for (var i = 0; i < r.length; i++) alts.push(r[i].transcript);
-      heardAlts = alts;
-      if (!r.isFinal) $("recStatus").textContent = "Heard: " + alts[0];
-    };
-    rec.onerror = function (ev) { gotError = true; $("recStatus").textContent = ERR[ev.error] || "Something went wrong with voice checking. Please try again."; };
-    rec.onend = function () {
-      var had = heardAlts.length > 0;
-      stopRecognition(true);
-      $("selfCheck").hidden = false;
-      if (had) showResult(heardAlts);
-      else if (!gotError) $("recStatus").textContent = ERR["no-speech"];
-    };
-    try { rec.start(); } catch (e) { stopRecognition(); $("recStatus").textContent = "Could not start the microphone. Please try again."; }
+    stopRecognition(true);
+    userStopped = false;
+    runAttempt(1, session);
   };
+  function userStoppedRetryWait() { stopRecognition(true); $("recStatus").textContent = ""; return true; }
+
+  // In app browser notice
+  if (L.inAppBrowser(navigator.userAgent)) $("inAppBanner").hidden = false;
+  $("copyLinkBtn").onclick = function () {
+    var url = location.origin + location.pathname;
+    function fallback() {
+      var ta = document.createElement("textarea"); ta.value = url; ta.setAttribute("readonly", ""); ta.style.position = "fixed"; ta.style.opacity = "0";
+      document.body.appendChild(ta); ta.select();
+      var ok = false; try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+      ta.remove();
+      toast(ok ? "Link copied. Paste it in Safari or Chrome." : "Copy this link: " + url);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(function () { toast("Link copied. Paste it in Safari or Chrome."); }, fallback);
+    else fallback();
+  };
+
   function showResult(alts) {
     var res = L.bestScore(recText, alts);
     var box = $("recResult"); box.textContent = ""; box.hidden = false;
