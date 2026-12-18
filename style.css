@@ -92,3 +92,60 @@ input[type=checkbox]{width:22px;height:22px;accent-color:var(--g7)}
 
 .banner{margin:0 0 12px}
 .banner .btn{background:#fff}
+
+.top-right{display:flex;align-items:center;gap:8px}
+.top-about{width:30px;height:30px;border-radius:999px;border:1px solid var(--gold);background:rgba(255,255,255,.12);color:var(--gold2);font:inherit;font-weight:700;font-size:.9rem;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+.top-about.active{background:var(--gold);color:#241c00}
+
+/* Tajweed colours */
+.tj-ghunnah{color:#8e24aa;font-weight:700}
+.tj-qalqalah{color:#0277bd;font-weight:700}
+.tj-idgham{color:#2e7d32;font-weight:700}
+.tj-ikhfa{color:#d84315;font-weight:700}
+.tj-iqlab{color:#00897b;font-weight:700}
+.tj-madd{color:#c62828;font-weight:700}
+.tj-waqf{color:#b45309;font-weight:700;text-decoration:underline dotted}
+.tj-legend{display:flex;flex-wrap:wrap;gap:6px 10px;font-size:.8rem;padding-top:4px}
+.tj-pill{display:inline-flex;align-items:center;gap:5px;background:var(--cream);border:1px solid var(--line);border-radius:99px;padding:3px 9px;color:var(--ink);font-weight:600}
+.tj-dot{width:9px;height:9px;border-radius:99px;display:inline-block}
+.tj-box{margin-top:10px;background:var(--g1);border:1px solid var(--g2);border-radius:12px;padding:10px 12px;font-size:.9rem}
+.tj-box-title{font-weight:700;color:var(--g8);margin-bottom:6px}
+.tj-note{margin:4px 0;color:var(--ink);line-height:1.4}
+.tj-note-ar{font-family:"Amiri Quran","Scheherazade New",serif;font-size:1.15rem;margin-left:4px}
+.tj-caveat{margin-top:8px;font-size:.82rem;color:var(--muted);border-top:1px solid var(--g2);padding-top:6px}
+.item-tj{margin-top:6px;font-size:.82rem;color:var(--g7);display:flex;flex-wrap:wrap;gap:6px}
+
+/* Prayer tab */
+.prayer-next-row{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;margin-top:6px}
+.prayer-cd-box{text-align:right}
+.prayer-list{display:flex;flex-direction:column;gap:6px}
+.prayer-row{display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border-radius:12px;background:var(--cream);border:1px solid var(--line)}
+.prayer-row.next{background:var(--g1);border-color:var(--g7);font-weight:700}
+.prayer-row .p-time{font-weight:700;color:var(--g8);font-variant-numeric:tabular-nums}
+.prayer-row.sunrise{opacity:.8}
+
+/* Arabic tutor tab */
+.ar-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.ar-tile{background:var(--card);border:1.5px solid var(--line);border-radius:14px;padding:10px 6px;text-align:center;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px}
+.ar-tile.active{border-color:var(--g7);background:var(--g1);box-shadow:0 0 0 2px rgba(20,103,74,.2)}
+.ar-tile .ar-ch{font-family:"Amiri Quran","Scheherazade New",serif;font-size:2rem;line-height:1.3;color:var(--g8)}
+.ar-tile .ar-nm{font-size:.78rem;font-weight:700;color:var(--muted)}
+.letter-forms{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:10px 0}
+.form-box{background:var(--cream);border:1px solid var(--line);border-radius:12px;padding:8px 4px;text-align:center}
+.form-box .fb-ar{font-family:"Amiri Quran","Scheherazade New",serif;font-size:2rem;line-height:1.4;color:var(--g8)}
+.form-box .fb-lbl{font-size:.72rem;color:var(--muted);font-weight:600}
+.letter-head{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.letter-ex{display:flex;justify-content:space-between;align-items:center;gap:10px;background:var(--g1);border-radius:12px;padding:10px 12px;margin-top:8px}
+.vowel-row{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.vowel-big{font-family:"Amiri Quran","Scheherazade New",serif;font-size:2.4rem;line-height:1.4;color:var(--g8);min-width:68px;text-align:center}
+.join-row{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.join-parts{font-family:"Amiri Quran","Scheherazade New",serif;font-size:1.5rem;color:var(--muted)}
+.join-word{font-family:"Amiri Quran","Scheherazade New",serif;font-size:2.1rem;color:var(--g8)}
+.quiz-top{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.stars-pill{background:var(--g8);color:var(--gold2);padding:5px 12px;border-radius:99px;font-weight:700;font-size:.88rem}
+.quiz-prompt{font-weight:600;color:var(--g8);text-align:center;margin:8px 0 4px}
+.quiz-arabic{font-family:"Amiri Quran","Scheherazade New",serif;font-size:3.2rem;line-height:1.5;text-align:center;color:var(--g9);margin:4px 0 8px}
+.quiz-opts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+.quiz-opt{background:#fff;border:1.5px solid var(--line);border-radius:12px;padding:12px 10px;font:inherit;font-weight:600;color:var(--ink);cursor:pointer;min-height:50px}
+.quiz-opt.ok{background:#e8f6ee;border-color:var(--ok);color:var(--ok)}
+.quiz-opt.bad{background:#fdecea;border-color:var(--bad);color:var(--bad)}

@@ -146,4 +146,109 @@ t("in app browser detection", () => {
   assert.ok(!L.inAppBrowser("Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36"));
 });
 
+
+// ---------- NEW TESTS: Recitation matching, Tajweed, Prayer, Arabic Tutor ----------
+const TJ = require("../tajweed.js");
+const PR = require("../prayer.js");
+const AR = require("../arabic.js");
+
+t("Surah Al-Waqi'ah ayah 5 tanween fath trailing alif drop (screenshot bug)", () => {
+  const ayah = "وَبُسَّتِ ٱلْجِبَالُ بَسًّا";
+  const r = L.score(ayah, "وبست الجبال بس");
+  assert.strictEqual(r.correct, 3);
+  assert.strictEqual(r.total, 3);
+  assert.strictEqual(r.percent, 100);
+  assert.deepStrictEqual(r.words.map((w) => w.status), ["correct", "correct", "correct"]);
+});
+
+t("real mistakes and missed words are still marked red", () => {
+  const ayah = "وَبُسَّتِ ٱلْجِبَالُ بَسًّا";
+  const wrong = L.score(ayah, "وبست السماء بس");
+  assert.strictEqual(wrong.correct, 2);
+  assert.strictEqual(wrong.words[1].status, "wrong");
+  assert.strictEqual(wrong.words[2].status, "correct");
+
+  const missed = L.score(ayah, "وبست بس");
+  assert.strictEqual(missed.correct, 2);
+  assert.strictEqual(missed.words[1].status, "missed");
+  assert.strictEqual(missed.words[2].status, "correct");
+
+  const shortWrong = L.score("مِن شَرِّ", "في شر");
+  assert.strictEqual(shortWrong.words[0].status, "wrong");
+});
+
+t("Uthmani vs Imla'i spellings, plural waw alif, and split/merged tokens", () => {
+  const r1 = L.score("وَيُقِيمُونَ ٱلصَّلَوٰةَ", "ويقيمون الصلاة");
+  assert.strictEqual(r1.percent, 100);
+
+  const r2 = L.score("ذَٰلِكَ ٱلْكِتَـٰبُ", "ذالك الكتاب");
+  assert.strictEqual(r2.percent, 100);
+
+  const r3 = L.score("قَالُوا۟ ءَامَنَّا", "قالو امنا");
+  assert.strictEqual(r3.percent, 100);
+
+  const r4 = L.score("وَبُسَّتِ ٱلْجِبَالُ بَسًّا", "و بست الجبال بس");
+  assert.strictEqual(r4.percent, 100);
+
+  const r5 = L.score("بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ", "بسم الله الرحمان الرحيم");
+  assert.strictEqual(r5.percent, 100);
+});
+
+t("bestScore picks best among 5 alternatives", () => {
+  const ayah = "وَبُسَّتِ ٱلْجِبَالُ بَسًّا";
+  const best = L.bestScore(ayah, ["وبست الجبل", "وبست الجبال بس", "وبس", "الجبال", ""]);
+  assert.strictEqual(best.percent, 100);
+  assert.strictEqual(best.transcript, "وبست الجبال بس");
+});
+
+t("Tajweed detector identifies rules accurately", () => {
+  const waqiah5 = TJ.analyzeAyah("وَبُسَّتِ ٱلْجِبَالُ بَسًّا");
+  assert.ok(waqiah5.some((n) => n.id === "waqf"), "Should detect Madd Iwad / Waqf on بَسًّا");
+
+  const ikhlas = TJ.analyzeAyah("قُلْ هُوَ ٱللَّهُ أَحَدٌ");
+  assert.ok(ikhlas.some((n) => n.id === "qalqalah"), "Should detect Qalqalah at end of أَحَدٌ");
+
+  const ghunnah = TJ.analyzeAyah("إِنَّ ٱللَّهَ غَفُورٌ رَّحِيمٌ");
+  assert.ok(ghunnah.some((n) => n.id === "ghunnah"), "Should detect Ghunnah on إِنَّ");
+  assert.ok(ghunnah.some((n) => n.id === "idgham"), "Should detect Idgham on غَفُورٌ رَّحِيمٌ");
+
+  const ikhfa = TJ.analyzeAyah("مِن قَبْلِكَ");
+  assert.ok(ikhfa.some((n) => n.id === "ikhfa"), "Should detect Ikhfa on مِن قَبْلِكَ");
+  assert.ok(ikhfa.some((n) => n.id === "qalqalah"), "Should detect Qalqalah on بْ");
+
+  const iqlab = TJ.analyzeAyah("مِنۢ بَعْدِ");
+  assert.ok(iqlab.some((n) => n.id === "iqlab"), "Should detect Iqlab on مِنۢ بَعْدِ");
+
+  const madd = TJ.analyzeAyah("وَلَا ٱلضَّآلِّينَ");
+  assert.ok(madd.some((n) => n.id === "madd"), "Should detect Madd on ٱلضَّآلِّينَ");
+});
+
+t("Prayer time calculator for Abuja and Nasarawa (UTC+1, Dec 18 2026, MWL)", () => {
+  const d = new Date(2026, 11, 18, 12, 0, 0);
+  const abuja = PR.calculate(d, 9.0765, 7.3986, 1, "MWL", "standard");
+  assert.ok(abuja.fajr > 5.0 && abuja.fajr < 6.0, "Abuja Fajr: " + PR.formatTime(abuja.fajr));
+  assert.ok(abuja.sunrise > 6.2 && abuja.sunrise < 7.0, "Abuja Sunrise: " + PR.formatTime(abuja.sunrise));
+  assert.ok(abuja.dhuhr > 12.0 && abuja.dhuhr < 13.0, "Abuja Dhuhr: " + PR.formatTime(abuja.dhuhr));
+  assert.ok(abuja.asr > 15.0 && abuja.asr < 16.5, "Abuja Asr: " + PR.formatTime(abuja.asr));
+  assert.ok(abuja.maghrib > 17.8 && abuja.maghrib < 18.7, "Abuja Maghrib: " + PR.formatTime(abuja.maghrib));
+  assert.ok(abuja.isha > 19.0 && abuja.isha < 20.0, "Abuja Isha: " + PR.formatTime(abuja.isha));
+  assert.ok(abuja.fajr < abuja.sunrise && abuja.sunrise < abuja.dhuhr && abuja.dhuhr < abuja.asr && abuja.asr < abuja.maghrib && abuja.maghrib < abuja.isha);
+
+  const nasarawa = PR.calculate(d, 8.5378, 7.7118, 1, "MWL", "standard");
+  assert.ok(nasarawa.fajr > 5.0 && nasarawa.fajr < 6.0, "Nasarawa Fajr: " + PR.formatTime(nasarawa.fajr));
+  assert.ok(nasarawa.maghrib > 17.8 && nasarawa.maghrib < 18.7, "Nasarawa Maghrib: " + PR.formatTime(nasarawa.maghrib));
+  console.log("  Abuja 18 Dec 2026 (MWL):", Object.keys(abuja).map((k) => k + "=" + PR.formatTime(abuja[k])).join(", "));
+});
+
+t("Basic Arabic Tutor data and quiz generator", () => {
+  assert.strictEqual(AR.LETTERS.length, 28);
+  assert.strictEqual(AR.HARAKAT.length, 8);
+  assert.ok(AR.JOINING_WORDS.length >= 10);
+  ["letters", "forms", "vowels"].forEach((mode) => {
+    const q = AR.makeQuizQuestion(mode);
+    assert.strictEqual(q.options.length, 4);
+    assert.strictEqual(q.options.filter((o) => o.correct).length, 1);
+  });
+});
+
 console.log("\n" + passed + " tests passed");
