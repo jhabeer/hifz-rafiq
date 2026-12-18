@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Mirqah brand colours -->
+    <color name="colorPrimary">#16213E</color>
+    <color name="colorPrimaryDark">#16213E</color>
+    <color name="colorAccent">#D4A24C</color>
+    <color name="mirqahGold">#D4A24C</color>
+    <color name="mirqahParchment">#FAF7F0</color>
+</resources>

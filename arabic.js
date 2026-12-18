@@ -1,4 +1,4 @@
-/* Hifz Rafiq Basic Arabic Tutor data for children (ages 5+) and teenagers. Works in browser and Node. */
+/* Mirqah Basic Arabic Tutor data for children (ages 5+) and teenagers. Works in browser and Node. */
 (function (root) {
   "use strict";
 

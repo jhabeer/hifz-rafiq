@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Mirqah</string>
+    <string name="title_activity_main">Mirqah</string>
+    <string name="package_name">com.jabir.mirqah</string>
+    <string name="custom_url_scheme">com.jabir.mirqah</string>
+</resources>

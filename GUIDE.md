@@ -1,4 +1,4 @@
-# Hifz Rafiq: Build It Yourself Guide
+# Mirqah: Build It Yourself Guide
 
 ## A beginner friendly guide to understanding, running, editing and growing your Quran memorisation app
 
@@ -10,7 +10,7 @@ Code: https://github.com/jhabeer/hifz-rafiq
 
 # 1. What you have now
 
-Hifz Rafiq is a web app. It is a website that behaves like an app. It runs in a browser on your iPhone, on an Android phone, or on your PC. You can also add it to the home screen so it opens like a normal app.
+Mirqah is a web app. It is a website that behaves like an app. It runs in a browser on your iPhone, on an Android phone, or on your PC. You can also add it to the home screen so it opens like a normal app.
 
 It is built with three simple languages:
 
@@ -277,7 +277,7 @@ Because progress lives only in the browser, clearing browser data would erase it
 
 The service worker sw.js saves the app files the first time the app is opened. On later visits it serves the saved copies, so the app opens quickly and works offline. Surah text that was already loaded is saved in localStorage, so it is available offline too. Audio and voice checking still need internet.
 
-The manifest tells the phone how to show the app when it is installed: the name Hifz Rafiq, the green theme colour and the icons.
+The manifest tells the phone how to show the app when it is installed: the name Mirqah, the green theme colour and the icons.
 
 To install on Android, open the app in Chrome, open the menu and choose Add to Home screen or Install app. The About tab also shows an Install button when the browser allows it. On iPhone, open the app in Safari, tap Share, then Add to Home Screen.
 
@@ -400,7 +400,7 @@ Change the word Today to something like Today's plan, then refresh.
 
 ## Exercise 7: add a tap sound or a new About line
 
-In index.html, inside the About card, add a short sentence about why you built Hifz Rafiq. This practises editing HTML text.
+In index.html, inside the About card, add a short sentence about why you built Mirqah. This practises editing HTML text.
 
 # 9. Next steps toward a real Android app
 
@@ -415,7 +415,7 @@ Capacitor takes your existing web app and puts it inside a native Android shell.
 
 npm install @capacitor/core @capacitor/cli @capacitor/android
 
-npx cap init "Hifz Rafiq" com.hifzrafiq.app --web-dir .
+npx cap init "Mirqah" com.hifzrafiq.app --web-dir .
 
 npx cap add android
 

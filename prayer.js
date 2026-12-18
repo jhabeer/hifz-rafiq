@@ -1,4 +1,4 @@
-/* Hifz Rafiq offline Prayer Times calculator (solar position algorithm). Works in browser and Node. */
+/* Mirqah offline Prayer Times calculator (solar position algorithm). Works in browser and Node. */
 (function (root) {
   "use strict";
 

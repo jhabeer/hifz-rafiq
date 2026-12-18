@@ -1,6 +1,6 @@
-# Hifz Rafiq
+# Mirqah
 
-Hifz Rafiq is a calm web app that helps you memorise the Quran. It is plain HTML, CSS and JavaScript with no build step, and it installs on your phone like an app.
+Mirqah is a calm web app that helps you memorise the Quran. It is plain HTML, CSS and JavaScript with no build step, and it installs on your phone like an app.
 
 ## What it does
 
@@ -43,3 +43,7 @@ The tests cover text normalisation, word alignment and scoring, the spaced repet
 Quran text and translation from alquran.cloud. Audio by Mishary Alafasy from cdn.islamic.network. Fonts: Amiri Quran and Scheherazade New from Google Fonts.
 
 Voice checking is a study aid and can make mistakes. Please keep reciting to a qualified teacher too.
+
+## Android app and backend
+
+Mirqah also builds as an Android app. Every change on the main branch builds a new APK automatically, available at https://github.com/jhabeer/hifz-rafiq/releases/tag/android-latest. See ANDROID_AND_BACKEND_GUIDE.md for installing the APK, editing the app, and setting up your own free Supabase backend.

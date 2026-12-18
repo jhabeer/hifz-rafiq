@@ -1,0 +1,15 @@
+{
+  "appId": "com.jabir.mirqah",
+  "appName": "Mirqah",
+  "webDir": "www",
+  "backgroundColor": "#FAF7F0",
+  "android": {
+    "allowMixedContent": false
+  },
+  "plugins": {
+    "LocalNotifications": {
+      "smallIcon": "ic_stat_hifz",
+      "iconColor": "#16213E"
+    }
+  }
+}

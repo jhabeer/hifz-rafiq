@@ -251,4 +251,79 @@ t("Basic Arabic Tutor data and quiz generator", () => {
   });
 });
 
+// ---------- Android app and backend starter checks ----------
+const path = require("path");
+const ROOT = path.join(__dirname, "..");
+const NAT = require("../native.js");
+const PR2 = require("../prayer.js");
+
+t("native bridge stays off on the web", () => {
+  assert.strictEqual(NAT.isNative(), false);
+  assert.strictEqual(NAT.installSpeechShim(), false);
+});
+
+t("native Adhan schedule lists upcoming prayers only, in time order", () => {
+  const now = new Date(2026, 11, 18, 13, 0, 0);
+  const alerts = NAT.buildPrayerAlerts({
+    now, days: 2, formatTime: PR2.formatTime,
+    timesForDay: (day) => PR2.calculate(day, 9.0765, 7.3986, 1, "MWL", "standard")
+  });
+  // Today after 13:00: Asr, Maghrib, Isha. Tomorrow: all five.
+  assert.deepStrictEqual(alerts.map((a) => a.key), ["asr", "maghrib", "isha", "fajr", "dhuhr", "asr", "maghrib", "isha"]);
+  for (let i = 1; i < alerts.length; i++) assert.ok(alerts[i].at > alerts[i - 1].at);
+  const ids = new Set(alerts.map((a) => a.id));
+  assert.strictEqual(ids.size, alerts.length);
+  alerts.forEach((a) => assert.ok(a.id >= 41000 && a.id < 41100));
+  assert.ok(/PM$/.test(alerts[0].timeText));
+});
+
+t("native Adhan schedule can shift times for a city in another time zone", () => {
+  const now = new Date(2026, 11, 18, 0, 0, 0);
+  const calc = (day) => PR2.calculate(day, 9.0765, 7.3986, 1, "MWL", "standard");
+  const base = NAT.buildPrayerAlerts({ now, days: 1, timesForDay: calc });
+  const shifted = NAT.buildPrayerAlerts({ now, days: 1, shiftHours: -2, timesForDay: calc });
+  assert.strictEqual(base[0].at.getTime() - shifted[0].at.getTime(), 2 * 3600 * 1000);
+});
+
+t("config.js ships with empty Supabase placeholders and no secrets", () => {
+  const src = fs.readFileSync(path.join(ROOT, "config.js"), "utf8");
+  const sandbox = { window: {} };
+  require("vm").runInNewContext(src, sandbox);
+  const c = sandbox.window.HIFZ_RAFIQ_CONFIG;
+  assert.strictEqual(c.supabaseUrl, "");
+  assert.strictEqual(c.supabaseAnonKey, "");
+  assert.ok(c.appVersion);
+});
+
+t("backend stays dormant when config is empty", () => {
+  const vm = require("vm");
+  const win = { HIFZ_RAFIQ_CONFIG: { supabaseUrl: "", supabaseAnonKey: "" } };
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, "backend.js"), "utf8"), { window: win, console });
+  assert.strictEqual(win.HifzBackend.enabled(), false);
+});
+
+t("index.html loads config, native bridge and backend, and the service worker caches them", () => {
+  const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
+  const order = ["config.js", "native.js", "app.js", "backend.js"].map((f) => html.indexOf('<script src="' + f + '"'));
+  order.forEach((i) => assert.ok(i > 0));
+  assert.ok(order[0] < order[1] && order[1] < order[2] && order[2] < order[3]);
+  const sw = fs.readFileSync(path.join(ROOT, "sw.js"), "utf8");
+  ["config.js", "native.js", "backend.js"].forEach((f) => assert.ok(sw.includes('"' + f + '"'), f));
+});
+
+t("Android project has the Adhan sound, permissions and app id", () => {
+  const man = fs.readFileSync(path.join(ROOT, "android/app/src/main/AndroidManifest.xml"), "utf8");
+  ["INTERNET", "RECORD_AUDIO", "MODIFY_AUDIO_SETTINGS", "ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION", "POST_NOTIFICATIONS", "SCHEDULE_EXACT_ALARM", "RECEIVE_BOOT_COMPLETED", "VIBRATE", "WAKE_LOCK"].forEach((p) => assert.ok(man.includes("android.permission." + p), p));
+  const wav = fs.readFileSync(path.join(ROOT, "android/app/src/main/res/raw/adhan.wav"));
+  assert.strictEqual(wav.slice(0, 4).toString(), "RIFF");
+  assert.strictEqual(wav.slice(8, 12).toString(), "WAVE");
+  assert.strictEqual(wav.readUInt16LE(20), 1); // PCM
+  assert.strictEqual(wav.readUInt16LE(34), 16); // 16 bit
+  assert.ok(wav.length > 150000 && wav.length < 400000);
+  const cap = JSON.parse(fs.readFileSync(path.join(ROOT, "capacitor.config.json"), "utf8"));
+  assert.strictEqual(cap.appId, "com.jabir.mirqah");
+  assert.strictEqual(cap.webDir, "www");
+});
+
+
 console.log("\n" + passed + " tests passed");

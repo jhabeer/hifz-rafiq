@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Hifz Rafiq</title>
-<meta name="description" content="Hifz Rafiq is a calm Quran memorisation companion: listen, memorise, recite with Tajweed tips, prayer times and kids Arabic tutor.">
-<meta name="theme-color" content="#0b3d2e">
+<title>Mirqah</title>
+<meta name="description" content="Mirqah is a calm Quran memorisation companion: listen, memorise, recite with Tajweed tips, prayer times and kids Arabic tutor.">
+<meta name="theme-color" content="#16213E">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -16,7 +16,15 @@
 </head>
 <body>
 <header class="top">
-  <div class="brand"><span class="logo" aria-hidden="true"></span><h1>Hifz Rafiq</h1></div>
+  <div class="brand"><svg class="logo" viewBox="0 0 512 512" aria-hidden="true" focusable="false"><rect width="512" height="512" rx="112" fill="#16213E"/>
+  <path d="M118 414 V236 C118 150 180 92 256 92 C332 92 394 150 394 236 V414" fill="none" stroke="#D4A24C" stroke-opacity="0.55" stroke-width="10" stroke-linecap="round"/>
+    <path d="M146 414 V240 C146 168 194 120 256 120 C318 120 366 168 366 240 V414" fill="none" stroke="#D4A24C" stroke-opacity="0.18" stroke-width="4"/>
+    <path d="M156 416 V372 H224 V330 H288 V288 H356 V416 Z" fill="#D4A24C"/>
+    <path d="M256 196 C228 174 196 168 166 176 V240 C196 232 228 238 256 258 Z" fill="#E2B766"/>
+    <path d="M256 196 C284 174 316 168 346 176 V240 C316 232 284 238 256 258 Z" fill="#D4A24C"/>
+    <path d="M256 198 V256" stroke="#16213E" stroke-width="5" stroke-linecap="round"/>
+    <path d="M250 30 A30 30 0 1 0 250 90 A24 24 0 1 1 250 30 Z" fill="#E2B766"/>
+    <path d="M280 40 L284.5 51 L296 52 L287 59.5 L290 71 L280 64.5 L270 71 L273 59.5 L264 52 L275.5 51 Z" fill="#D4A24C"/></svg><h1>Mirqah</h1></div>
   <div class="top-right">
     <div class="streak-pill" id="streakPill" title="Study streak">0 day streak</div>
     <button class="top-about" data-tab="about" aria-label="About and settings" title="About and settings">i</button>
@@ -193,7 +201,8 @@
       </div>
       <label class="check"><input type="checkbox" id="notifToggle"> Send prayer notifications</label>
       <button class="btn ghost small" id="testNotifBtn">Test notification</button>
-      <div class="notice">Web apps can play the Adhan only while this page is open. When added to your home screen, Hifz Rafiq can also send plain reminder notifications.</div>
+      <div class="notice" id="adhanNotice">Web apps can play the Adhan only while this page is open. When added to your home screen, Mirqah can also send plain reminder notifications.</div>
+      <div class="muted" id="nativeAdhanStatus" hidden></div>
     </div>
   </section>
 
@@ -250,7 +259,7 @@
   <section class="tab" id="tab-about" aria-labelledby="h-about" hidden>
     <h2 id="h-about">About</h2>
     <div class="card prose">
-      <p><strong>Hifz Rafiq</strong> means a companion for memorising the Quran. It helps you listen, memorise, recite with Tajweed colour tips, track daily prayer times and teach basic Arabic to children and teenagers.</p>
+      <p><strong>Mirqah</strong> comes from the Arabic word for a step or ascent, inspired by "Iqra warqa" (recite and ascend). It is a companion for memorising the Quran. It helps you listen, memorise, recite with Tajweed colour tips, track daily prayer times and teach basic Arabic to children and teenagers.</p>
       <p>Pick a surah, listen to Sheikh Alafasy, hide words until you know the ayah by heart, then recite it and get word by word colour feedback. Your memorised ayahs come back for revision on a gentle schedule of 1, 3, 7, 14 and 30 days.</p>
       <p>Voice recitation checking listens for your words and pacing through your browser. It is a study aid and cannot replace a qualified teacher for full Tajweed grading.</p>
       <p class="muted">Quran text and translation: alquran.cloud (Uthmani script and Saheeh International). Audio: Mishary Alafasy.</p>
@@ -270,7 +279,7 @@
       <button class="btn" id="offlineBtn">Save all surahs for offline use</button>
       <div class="bar"><span id="offlineBar"></span></div>
       <div class="muted" id="offlineMsg"></div>
-      <button class="btn ghost" id="installBtn" hidden>Install Hifz Rafiq on this phone</button>
+      <button class="btn ghost" id="installBtn" hidden>Install Mirqah on this phone</button>
     </div>
   </section>
 </main>
@@ -319,11 +328,14 @@
   <button data-tab="arabic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v2H4zm0 5h10v2H4zm0 5h16v2H4zm13-5l4 2.5L17 16z"/></svg><span>Arabic</span></button>
 </nav>
 
+<script src="config.js"></script>
 <script src="surahs.js"></script>
 <script src="lib.js"></script>
 <script src="tajweed.js"></script>
 <script src="prayer.js"></script>
 <script src="arabic.js"></script>
+<script src="native.js"></script>
 <script src="app.js"></script>
+<script src="backend.js"></script>
 </body>
 </html>

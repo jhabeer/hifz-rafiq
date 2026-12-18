@@ -1,4 +1,4 @@
-/* Hifz Rafiq core logic. Works in the browser (window.HifzLib) and in node (module.exports). */
+/* Mirqah core logic. Works in the browser (window.HifzLib) and in node (module.exports). */
 (function (root) {
   "use strict";
 
@@ -374,7 +374,7 @@
   function speechErrorMessage(code) {
     if (code && ERR_MESSAGES[code]) return ERR_MESSAGES[code];
     var c = code ? String(code) : "unknown";
-    return "Voice checking could not finish. Please try again. If it keeps happening, open Hifz Rafiq in Safari or Chrome. Error code: " + c;
+    return "Voice checking could not finish. Please try again. If it keeps happening, open Mirqah in Safari or Chrome. Error code: " + c;
   }
   function isRetryableSpeechError(code) {
     return code === "no-speech" || code === "network" || code === "aborted";

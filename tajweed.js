@@ -1,4 +1,4 @@
-/* Hifz Rafiq Tajweed rule detector and colouriser. Works in browser (window.HifzTajweed) and Node. */
+/* Mirqah Tajweed rule detector and colouriser. Works in browser (window.HifzTajweed) and Node. */
 (function (root) {
   "use strict";
 

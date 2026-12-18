@@ -500,7 +500,7 @@
     var un = $("recUnsupported");
     if (!SR) {
       un.hidden = false;
-      un.textContent = "Voice checking is not available in this browser. For the best experience please open Hifz Rafiq in Chrome on Android or Safari on iPhone. You can still check yourself below: recite out loud, then show the text and decide how you did.";
+      un.textContent = "Voice checking is not available in this browser. For the best experience please open Mirqah in Chrome on Android or Safari on iPhone. You can still check yourself below: recite out loud, then show the text and decide how you did.";
       $("recMic").disabled = true; $("selfCheck").hidden = false;
     } else { un.hidden = true; $("recMic").disabled = false; }
   }
@@ -663,7 +663,7 @@
     runAttempt(1, session);
   };
 
-  if (L.inAppBrowser(navigator.userAgent)) $("inAppBanner").hidden = false;
+  if (L.inAppBrowser(navigator.userAgent) && !isNativeApp()) $("inAppBanner").hidden = false;
   $("copyLinkBtn").onclick = function () {
     var url = location.origin + location.pathname;
     function fallback() {
@@ -897,10 +897,10 @@
   $("prayerCity").onchange = function () {
     state.settings.prayerCity = $("prayerCity").value;
     state.settings.prayerGeo = null;
-    save(); updatePrayerUI();
+    save(); updatePrayerUI(); syncNativeAdhan(false);
   };
-  $("prayerMethod").onchange = function () { state.settings.prayerMethod = $("prayerMethod").value; save(); updatePrayerUI(); };
-  $("prayerAsr").onchange = function () { state.settings.prayerAsr = $("prayerAsr").value; save(); updatePrayerUI(); };
+  $("prayerMethod").onchange = function () { state.settings.prayerMethod = $("prayerMethod").value; save(); updatePrayerUI(); syncNativeAdhan(false); };
+  $("prayerAsr").onchange = function () { state.settings.prayerAsr = $("prayerAsr").value; save(); updatePrayerUI(); syncNativeAdhan(false); };
   $("prayerGeoBtn").onclick = function () {
     if (!navigator.geolocation) { toast("Location is not available in this browser. Pick your city above."); return; }
     toast("Finding your location...");
@@ -908,21 +908,21 @@
       var lat = Math.round(pos.coords.latitude * 10000) / 10000;
       var lng = Math.round(pos.coords.longitude * 10000) / 10000;
       state.settings.prayerGeo = { name: "Your location (" + lat + ", " + lng + ")", lat: lat, lng: lng };
-      save(); updatePrayerUI(); toast("Prayer times updated for your location.");
+      save(); updatePrayerUI(); syncNativeAdhan(false); toast("Prayer times updated for your location.");
     }, function () {
       toast("Could not get location. Please choose a city from the list.");
     }, { timeout: 10000 });
   };
-  $("adhanToggle").onchange = function () { state.settings.adhan = $("adhanToggle").checked; save(); };
+  $("adhanToggle").onchange = function () { state.settings.adhan = $("adhanToggle").checked; save(); syncNativeAdhan(true); };
   $("testAdhanBtn").onclick = playAdhan;
   $("stopAdhanBtn").onclick = stopAdhan;
   $("notifToggle").onchange = function () {
     var want = $("notifToggle").checked;
-    if (!want) { state.settings.notifications = false; save(); return; }
+    if (!want) { state.settings.notifications = false; save(); syncNativeAdhan(false); return; }
     if (!("Notification" in window)) { $("notifToggle").checked = false; toast("Notifications are not supported in this browser."); return; }
     Notification.requestPermission().then(function (perm) {
       if (perm === "granted") {
-        state.settings.notifications = true; save(); toast("Prayer notifications enabled.");
+        state.settings.notifications = true; save(); syncNativeAdhan(false); toast("Prayer notifications enabled.");
       } else {
         $("notifToggle").checked = false; state.settings.notifications = false; save();
         toast("Notification permission was not granted.");
@@ -930,15 +930,23 @@
     });
   };
   $("testNotifBtn").onclick = function () {
+    if (isNativeApp() && window.HifzNative.testAdhanNotification) {
+      toast("A test Adhan alert will arrive in 5 seconds. You can lock the screen to check.");
+      window.HifzNative.testAdhanNotification().then(function (ok) {
+        if (!ok) toast("Please allow notifications for Mirqah in your phone settings.");
+        syncNativeAdhan(false);
+      });
+      return;
+    }
     if (!("Notification" in window)) { toast("Notifications are not supported in this browser."); return; }
     if (Notification.permission === "granted") {
-      sendPrayerNotification("Hifz Rafiq Prayer Reminder", "Notifications are working on this device.");
+      sendPrayerNotification("Mirqah Prayer Reminder", "Notifications are working on this device.");
       toast("Test notification sent.");
     } else {
       Notification.requestPermission().then(function (perm) {
         if (perm === "granted") {
           state.settings.notifications = true; $("notifToggle").checked = true; save();
-          sendPrayerNotification("Hifz Rafiq Prayer Reminder", "Notifications are working on this device.");
+          sendPrayerNotification("Mirqah Prayer Reminder", "Notifications are working on this device.");
           toast("Test notification sent.");
         } else {
           toast("Please allow notifications in your browser settings first.");
@@ -1152,7 +1160,7 @@
         n.memorised = d.memorised; n.days = Array.isArray(d.days) ? d.days : []; n.current = Object.assign(n.current, d.current || {});
         if (typeof d.arabicStars === "number") n.arabicStars = d.arabicStars;
         state = n; save(); toast("Progress imported."); renderAbout(); updateStreak();
-      } catch (e) { toast("That file is not a Hifz Rafiq progress file."); }
+      } catch (e) { toast("That file is not a Mirqah progress file."); }
       $("importFile").value = "";
     };
     r.readAsText(f);
@@ -1173,10 +1181,58 @@
   window.addEventListener("beforeinstallprompt", function (e) { e.preventDefault(); deferredInstall = e; $("installBtn").hidden = false; });
   $("installBtn").onclick = function () { if (deferredInstall) { deferredInstall.prompt(); deferredInstall = null; $("installBtn").hidden = true; } };
 
+  // ---------- ANDROID APP (native Adhan notifications) ----------
+  var NAT = window.HifzNative;
+  function isNativeApp() { var n = window.HifzNative; return !!(n && n.isNative && n.isNative()); }
+  var nativeSyncTimer = null;
+
+  function showNativeAdhanStatus(st) {
+    var box = $("nativeAdhanStatus");
+    if (!box) return;
+    box.hidden = false;
+    if (!st) { box.textContent = ""; box.hidden = true; return; }
+    if (st.off) { box.textContent = "Adhan alerts are off. Turn on Adhan or prayer notifications to get alerts when the app is closed."; return; }
+    if (st.permission && st.permission !== "granted") { box.textContent = "Please allow notifications for Mirqah in your phone settings so the Adhan can alert you."; return; }
+    if (st.scheduled) {
+      var nx = st.next;
+      var when = nx ? nx.label + " at " + nx.at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) + (nx.at.toDateString() !== new Date().toDateString() ? " tomorrow" : "") : "";
+      box.textContent = "Adhan alerts are scheduled on this phone, even when the app is closed" + (when ? ". Next: " + when : "") + "." +
+        (st.exact === "denied" ? " For alerts exactly on time, allow Alarms and reminders for Mirqah in Android settings." : "");
+    } else {
+      box.textContent = st.error ? "Could not schedule Adhan alerts: " + st.error : "";
+      if (!box.textContent) box.hidden = true;
+    }
+  }
+
+  function syncNativeAdhan(ask) {
+    if (!isNativeApp()) return;
+    clearTimeout(nativeSyncTimer);
+    nativeSyncTimer = setTimeout(function () {
+      NAT.syncPrayerAlerts(state.settings, getActiveLocation, { ask: !!ask }).then(showNativeAdhanStatus, function () { /* ignore */ });
+    }, 300);
+  }
+
+  function setupNativeApp() {
+    if (!isNativeApp()) return;
+    document.body.classList.add("native-app");
+    var notice = $("adhanNotice");
+    if (notice) notice.textContent = "In the Android app, the Adhan alert plays at each prayer time even when the app is closed or the screen is locked. Keep Adhan turned on above.";
+    // Ask for notification permission once, then schedule the coming week of prayers.
+    syncNativeAdhan(!state.settings.nativeAskedNotifications);
+    if (!state.settings.nativeAskedNotifications) { state.settings.nativeAskedNotifications = true; save(); }
+    document.addEventListener("visibilitychange", function () { if (!document.hidden) syncNativeAdhan(false); });
+    // Refresh the schedule every few hours while the app stays open, so the week ahead stays filled.
+    setInterval(function () { syncNativeAdhan(false); }, 6 * 3600 * 1000);
+  }
+
   // ---------- start ----------
   if ("serviceWorker" in navigator) window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js").catch(function () { /* ignore */ }); });
   window.addEventListener("hashchange", function () { showTab(location.hash.replace("#", "")); });
-  window.__hifz = { state: function () { return state; }, getSurah: getSurah };
+  window.__hifz = {
+    state: function () { return state; }, getSurah: getSurah,
+    saveAndRefresh: function () { save(); updateStreak(); showTab(location.hash.replace("#", "") || "today"); }
+  };
+  setupNativeApp();
   updateStreak();
   showTab(location.hash.replace("#", "") || "today");
 })();

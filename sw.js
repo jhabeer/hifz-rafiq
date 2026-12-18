@@ -1,5 +1,5 @@
-const VERSION = "hifz-rafiq-v3";
-const SHELL = ["./", "index.html", "style.css", "app.js", "lib.js", "tajweed.js", "prayer.js", "arabic.js", "surahs.js", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/apple-touch-icon.png"];
+const VERSION = "hifz-rafiq-v4";
+const SHELL = ["./", "index.html", "style.css", "app.js", "lib.js", "tajweed.js", "prayer.js", "arabic.js", "native.js", "config.js", "backend.js", "surahs.js", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/apple-touch-icon.png"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

@@ -1,13 +1,13 @@
 {
-  "name": "Hifz Rafiq",
-  "short_name": "Hifz Rafiq",
+  "name": "Mirqah",
+  "short_name": "Mirqah",
   "description": "A calm Quran memorisation helper: listen, memorise, recite and revise.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#f8f4e8",
-  "theme_color": "#0b3d2e",
+  "background_color": "#FAF7F0",
+  "theme_color": "#16213E",
   "icons": [
     {
       "src": "icons/icon-192.png",
