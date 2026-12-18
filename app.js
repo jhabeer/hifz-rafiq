@@ -1139,6 +1139,17 @@
   $("notifToggle").onchange = function () {
     var want = $("notifToggle").checked;
     if (!want) { state.settings.notifications = false; save(); syncNativeAdhan(false); return; }
+    if (isNativeApp() && window.HifzNative.requestNotificationPermission) {
+      window.HifzNative.requestNotificationPermission().then(function (ok) {
+        if (ok) {
+          state.settings.notifications = true; save(); syncNativeAdhan(false); toast("Prayer notifications enabled.");
+        } else {
+          $("notifToggle").checked = false; state.settings.notifications = false; save(); syncNativeAdhan(false);
+          toast("Please allow notifications for Mirqah in your phone settings.");
+        }
+      });
+      return;
+    }
     if (!("Notification" in window)) { $("notifToggle").checked = false; toast("Notifications are not supported in this browser."); return; }
     Notification.requestPermission().then(function (perm) {
       if (perm === "granted") {
@@ -1150,12 +1161,11 @@
     });
   };
   $("testNotifBtn").onclick = function () {
-    if (isNativeApp() && window.HifzNative.testAdhanNotification) {
-      toast("A test Adhan alert will arrive in 5 seconds. You can lock the screen to check.");
-      window.HifzNative.testAdhanNotification().then(function (ok) {
-        if (!ok) toast("Please allow notifications for Mirqah in your phone settings.");
-        syncNativeAdhan(false);
-      });
+    if (isNativeApp() && window.HifzNative.sendTestNotification) {
+      window.HifzNative.sendTestNotification(2000).then(function (ok) {
+        if (ok) toast("Test notification sent! Check your notification bar in 2 seconds.");
+        else toast("Please allow notifications for Mirqah in your phone settings.");
+      }, function () { toast("Please allow notifications for Mirqah in your phone settings."); });
       return;
     }
     if (!("Notification" in window)) { toast("Notifications are not supported in this browser."); return; }

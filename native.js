@@ -344,6 +344,35 @@
     }).catch(function () { return false; });
   }
 
+  // Ask for (or confirm) Android notification permission. Resolves to true when granted.
+  function requestNotificationPermission() {
+    if (!isNative()) return Promise.resolve(false);
+    var LN = plugin("LocalNotifications");
+    if (!LN) return Promise.resolve(false);
+    return ensurePermission(LN, true).then(function (perm) { return perm === "granted"; }, function () { return false; });
+  }
+
+  // Send a real Android notification a couple of seconds from now, for the Test notification button.
+  function sendTestNotification(delayMs) {
+    if (!isNative()) return Promise.resolve(false);
+    var LN = plugin("LocalNotifications");
+    if (!LN) return Promise.resolve(false);
+    return requestNotificationPermission().then(function (ok) {
+      if (!ok) return false;
+      return ensureChannel(LN).then(function () {
+        return LN.schedule({ notifications: [{
+          id: ID_BASE + 98,
+          channelId: CHANNEL_ID,
+          title: "Mirqah Prayer Reminder",
+          body: "Test notification working! Prayer alerts are active on this phone.",
+          schedule: { at: new Date(Date.now() + (delayMs || 2000)), allowWhileIdle: true },
+          smallIcon: "ic_stat_hifz",
+          autoCancel: true
+        }] });
+      }).then(function () { return true; });
+    }).catch(function () { return false; });
+  }
+
   function getStatus() { return lastStatus; }
 
   var api = {
@@ -353,6 +382,8 @@
     installSpeechShim: installSpeechShim,
     syncPrayerAlerts: syncPrayerAlerts,
     testAdhanNotification: testAdhanNotification,
+    requestNotificationPermission: requestNotificationPermission,
+    sendTestNotification: sendTestNotification,
     getStatus: getStatus,
     mapError: mapError,
     CHANNEL_ID: CHANNEL_ID

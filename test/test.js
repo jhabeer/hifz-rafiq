@@ -400,4 +400,18 @@ t("Recite screen shows Tajweed notes below Check yourself, and the manifest lets
   assert.ok(app.includes("Listening now, recite..."));
 });
 
+
+t("Android app uses native notifications for the prayer notification toggle and Test notification", () => {
+  const app = fs.readFileSync(path.join(ROOT, "app.js"), "utf8");
+  const toggle = app.slice(app.indexOf('$("notifToggle").onchange'), app.indexOf('$("testNotifBtn").onclick'));
+  assert.ok(toggle.indexOf("isNativeApp()") > 0 && toggle.indexOf("isNativeApp()") < toggle.indexOf('"Notification" in window'));
+  const test = app.slice(app.indexOf('$("testNotifBtn").onclick'));
+  assert.ok(test.indexOf("sendTestNotification(2000)") > 0 && test.indexOf("sendTestNotification(2000)") < test.indexOf('"Notification" in window'));
+  assert.ok(app.includes("Test notification sent! Check your notification bar in 2 seconds."));
+  const nat = fs.readFileSync(path.join(ROOT, "native.js"), "utf8");
+  assert.ok(nat.includes("sendTestNotification: sendTestNotification"));
+  assert.ok(nat.includes("requestNotificationPermission: requestNotificationPermission"));
+  assert.ok(nat.includes("Test notification working! Prayer alerts are active on this phone."));
+});
+
 console.log("\n" + passed + " tests passed");
