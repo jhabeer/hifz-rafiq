@@ -7,7 +7,7 @@
 (function (root) {
   "use strict";
 
-  var CHANNEL_ID = "mirqah_adhan";
+  var CHANNEL_ID = "mirqah_adhan_v2";
   var ID_BASE = 41000; // notification ids 41000 to 41069 belong to prayer alerts
   var DAYS_AHEAD = 7;
   var PRAYERS = [
@@ -78,7 +78,21 @@
       this.maxAlternatives = 5;
       this.onstart = null; this.onresult = null; this.onerror = null; this.onend = null;
       this._stopped = false; this._ended = false; this._matches = []; this._err = null;
-      this._handles = [];
+      this._handles = []; this._startedAt = 0; this._heardStart = false; this._attempts = 0;
+      this._starting = false; this._stopRequested = false; this._popup = false;
+    }
+    function better(oldList, newList) {
+      // Keep the richest set of alternatives heard so far, so a short later partial never
+      // throws away a longer recitation captured earlier.
+      if (!newList || !newList.length) return oldList;
+      if (!oldList || !oldList.length) return newList.slice();
+      var oldBest = String(oldList[0] || "").trim().split(/\s+/).length;
+      var newBest = String(newList[0] || "").trim().split(/\s+/).length;
+      if (newBest > oldBest) return newList.slice();
+      if (newBest === oldBest && newList.length > oldList.length) return newList.slice();
+      var merged = oldList.slice();
+      newList.forEach(function (t) { if (merged.indexOf(t) < 0) merged.push(t); });
+      return merged.slice(0, 5);
     }
     NativeSpeechRecognition.prototype._emitResult = function (isFinal) {
       if (!this.onresult || !this._matches.length) return;
@@ -90,68 +104,116 @@
     NativeSpeechRecognition.prototype._finish = function () {
       if (this._ended) return;
       this._ended = true;
-      var self = this;
       this._handles.forEach(function (h) { try { h && h.remove && h.remove(); } catch (e) { /* ignore */ } });
       this._handles = [];
       if (active === this) active = null;
+      // If words were captured, deliver them as a normal result, never as an error.
+      if (this._matches.length) this._err = null;
       if (this._err && this.onerror) { try { this.onerror({ error: this._err }); } catch (e) { /* ignore */ } }
+      if (this._matches.length) this._emitResult(true);
       if (this.onend) { try { this.onend({}); } catch (e) { /* ignore */ } }
-      void self;
+    };
+    NativeSpeechRecognition.prototype._doStop = function () {
+      var self = this;
+      try {
+        Promise.resolve(SR.stop()).then(function () {
+          setTimeout(function () { if (!self._ended) self._finish(); }, 1500);
+        }, function () { if (!self._ended) self._finish(); });
+      } catch (e) { this._finish(); }
+    };
+    NativeSpeechRecognition.prototype._listen = function () {
+      var self = this;
+      this._attempts++;
+      this._starting = true;
+      this._startedAt = Date.now();
+      return Promise.resolve(SR.start({
+        language: this.lang || "ar-SA",
+        maxResults: 5,
+        partialResults: !this._popup,
+        popup: this._popup
+      })).then(function (res) {
+        self._starting = false;
+        if (res && res.matches && res.matches.length) self._matches = better(self._matches, res.matches);
+        if (self._popup) {
+          // With the popup the call resolves when the dialog closes with the final matches.
+          self._finish();
+          return;
+        }
+        if (self._stopRequested && !self._ended) self._doStop();
+      }, function (err) {
+        self._starting = false;
+        var msg = err && (err.message || err.errorMessage) || String(err || "");
+        var quick = Date.now() - self._startedAt < 900;
+        if (self._matches.length) { self._finish(); return; }
+        if (self._stopped) { self._finish(); return; }
+        // Immediate failure with no words: try once more, then try the Google voice popup.
+        if (quick && self._attempts < 2 && !self._popup) {
+          setTimeout(function () { if (!self._ended && !self._stopped) self._listen(); }, 350);
+          return;
+        }
+        if (quick && !self._popup && mapError(msg) !== "not-allowed") {
+          self._popup = true;
+          setTimeout(function () { if (!self._ended && !self._stopped) self._listen(); }, 200);
+          return;
+        }
+        self._err = mapError(msg);
+        self._finish();
+      });
     };
     NativeSpeechRecognition.prototype.start = function () {
       var self = this;
       if (active && active !== this) { try { active.abort(); } catch (e) { /* ignore */ } }
       active = this;
-      Promise.resolve().then(function () { return SR.requestPermissions ? SR.requestPermissions() : { speechRecognition: "granted" }; }).then(function (perm) {
+      var check = SR.checkPermissions ? Promise.resolve().then(function () { return SR.checkPermissions(); }) : Promise.resolve(null);
+      check.catch(function () { return null; }).then(function (cur) {
+        var st = cur && (cur.speechRecognition || cur.permission);
+        if (st === "granted") return cur;
+        return SR.requestPermissions ? SR.requestPermissions() : { speechRecognition: "granted" };
+      }).then(function (perm) {
         if (self._stopped) { self._finish(); return null; }
         var st = perm && (perm.speechRecognition || perm.permission);
-        if (st && st !== "granted") { self._err = "not-allowed"; self._finish(); return null; }
+        if (st && st !== "granted" && st !== "prompt" && st !== "prompt-with-rationale") { self._err = "not-allowed"; self._finish(); return null; }
         return Promise.all([
           SR.addListener("partialResults", function (data) {
             if (self._ended || !data || !data.matches) return;
-            self._matches = data.matches.slice();
+            self._matches = better(self._matches, data.matches);
             self._emitResult(false);
           }),
           SR.addListener("listeningState", function (data) {
-            if (!data) return;
-            if (data.status === "started" && self.onstart) { try { self.onstart({}); } catch (e) { /* ignore */ } }
+            if (!data || self._ended) return;
+            if (data.status === "started") {
+              self._heardStart = true;
+              if (self.onstart) { try { self.onstart({}); } catch (e) { /* ignore */ } }
+            }
             if (data.status === "stopped") {
+              // Ignore a stopped event that arrives before listening really began,
+              // for example while the recogniser is still starting up.
+              if (!self._heardStart && Date.now() - self._startedAt < 800) return;
               // Give the final result a moment to arrive before ending.
-              setTimeout(function () { if (!self._ended) { self._emitResult(true); self._finish(); } }, 700);
+              setTimeout(function () { if (!self._ended) self._finish(); }, 900);
             }
           })
         ]).then(function (handles) {
           self._handles = handles;
-          if (self._stopped) { try { SR.stop(); } catch (e) { /* ignore */ } }
-          return SR.start({
-            language: self.lang || "ar-SA",
-            maxResults: 5,
-            partialResults: true,
-            popup: false
-          });
-        }).then(function (res) {
-          // With partialResults true the call resolves straight away on Android.
-          if (res && res.matches && res.matches.length) { self._matches = res.matches.slice(); }
+          return self._listen();
         });
       }).catch(function (err) {
         var msg = err && (err.message || err.errorMessage) || String(err || "");
         if (!self._matches.length) self._err = mapError(msg);
-        self._emitResult(true);
         self._finish();
       });
     };
     NativeSpeechRecognition.prototype.stop = function () {
-      var self = this;
       this._stopped = true;
-      try {
-        Promise.resolve(SR.stop()).then(function () {
-          setTimeout(function () { if (!self._ended) { self._emitResult(true); self._finish(); } }, 1500);
-        }, function () { self._emitResult(true); self._finish(); });
-      } catch (e) { this._finish(); }
+      this._stopRequested = true;
+      // Never call stop while start is still initialising; do it as soon as start settles.
+      if (this._starting) return;
+      if (this._popup) return; // popup closes by itself
+      this._doStop();
     };
     NativeSpeechRecognition.prototype.abort = function () {
       this._stopped = true;
-      try { SR.stop(); } catch (e) { /* ignore */ }
+      if (!this._starting) { try { SR.stop(); } catch (e) { /* ignore */ } }
       this.onend = null;
       this._finish();
     };
@@ -178,7 +240,7 @@
       id: CHANNEL_ID,
       name: "Mirqah Adhan",
       description: "Plays the Adhan chime when a prayer time begins.",
-      sound: "adhan.wav",
+      sound: "adhan.mp3",
       importance: 5,
       visibility: 1,
       vibration: true,

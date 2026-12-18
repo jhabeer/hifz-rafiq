@@ -387,13 +387,70 @@
     return false;
   }
 
+
+  // ---------- Bismillah, reciters and plan helpers ----------
+  var BISMILLAH_TEXT = "\u0628\u0650\u0633\u0652\u0645\u0650 \u0671\u0644\u0644\u064E\u0651\u0647\u0650 \u0671\u0644\u0631\u064E\u0651\u062D\u0652\u0645\u064E\u0670\u0646\u0650 \u0671\u0644\u0631\u064E\u0651\u062D\u0650\u064A\u0645\u0650";
+
+  // Show a separate Bismillah header above ayah 1 for every surah except
+  // Al-Fatihah (1), where Bismillah is ayah 1 itself, and At-Tawbah (9), which has none.
+  function showBismillahHeader(surah) {
+    surah = +surah;
+    return surah !== 1 && surah !== 9;
+  }
+
+  // Recite Bismillah aloud before ayah 1 when playback starts a surah from its beginning.
+  function startsWithBismillah(surah, ayah) {
+    return showBismillahHeader(surah) && +ayah === 1;
+  }
+
+  // Reciters with ayah by ayah audio. cdn: islamic.network uses the global ayah number (1 to 6236).
+  // everyayah uses surah and ayah numbers like 002005. Every entry was checked to return HTTP 200.
+  var RECITERS = [
+    { id: "ar.alafasy", name: "Mishary Rashid Alafasy", cdn: "islamic" },
+    { id: "ar.husary", name: "Mahmoud Khalil Al Husary", cdn: "islamic" },
+    { id: "ar.husarymujawwad", name: "Mahmoud Khalil Al Husary (Mujawwad)", cdn: "islamic" },
+    { id: "Abdul_Basit_Murattal_192kbps", name: "Abdul Basit Abdus Samad (Murattal)", cdn: "everyayah" },
+    { id: "ar.minshawi", name: "Muhammad Siddiq Al Minshawi", cdn: "islamic" },
+    { id: "ar.mahermuaiqly", name: "Maher Al Muaiqly", cdn: "islamic" },
+    { id: "Abdurrahmaan_As-Sudais_192kbps", name: "Abdur Rahman As Sudais", cdn: "everyayah" },
+    { id: "Saood_ash-Shuraym_128kbps", name: "Saud Ash Shuraim", cdn: "everyayah" },
+    { id: "ar.shaatree", name: "Abu Bakr Ash Shatri", cdn: "islamic" },
+    { id: "ar.muhammadayyoub", name: "Muhammad Ayyub", cdn: "islamic" },
+    { id: "ar.hudhaify", name: "Ali Al Hudhaify", cdn: "islamic" },
+    { id: "ar.ahmedajamy", name: "Ahmed Al Ajamy", cdn: "islamic" },
+    { id: "ar.muhammadjibreel", name: "Muhammad Jibreel", cdn: "islamic" }
+  ];
+  var DEFAULT_RECITER = "ar.alafasy";
+
+  function reciterById(id) {
+    for (var i = 0; i < RECITERS.length; i++) if (RECITERS[i].id === id) return RECITERS[i];
+    return RECITERS[0];
+  }
+
+  function pad3(n) { n = String(n); while (n.length < 3) n = "0" + n; return n; }
+
+  // surahStarts: array where surahStarts[s - 1] is the global number of ayah 1 of surah s.
+  function audioUrl(reciterId, surah, ayah, surahStarts) {
+    var r = reciterById(reciterId);
+    if (r.cdn === "everyayah") return "https://everyayah.com/data/" + r.id + "/" + pad3(surah) + pad3(ayah) + ".mp3";
+    var g = surahStarts[+surah - 1] + (+ayah) - 1;
+    return "https://cdn.islamic.network/quran/audio/128/" + r.id + "/" + g + ".mp3";
+  }
+
+  // The plan form is shown on first launch (no saved plan yet) or while the user is editing.
+  function planFormVisible(planSaved, editing) {
+    return !planSaved || !!editing;
+  }
+
   var api = {
     normalise: normalise, canonical: canonical, wordVariants: wordVariants,
     words: words, stripBismillah: stripBismillah, similarity: similarity,
     wordMatchScore: wordMatchScore, align: align, score: score, bestScore: bestScore,
     speechErrorMessage: speechErrorMessage, isRetryableSpeechError: isRetryableSpeechError, inAppBrowser: inAppBrowser,
     INTERVALS: INTERVALS, dateStr: dateStr, addDays: addDays, daysBetween: daysBetween,
-    newItem: newItem, review: review, isDue: isDue, streak: streak
+    newItem: newItem, review: review, isDue: isDue, streak: streak,
+    BISMILLAH_TEXT: BISMILLAH_TEXT, showBismillahHeader: showBismillahHeader, startsWithBismillah: startsWithBismillah,
+    RECITERS: RECITERS, DEFAULT_RECITER: DEFAULT_RECITER, reciterById: reciterById, audioUrl: audioUrl, planFormVisible: planFormVisible
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.HifzLib = api;

@@ -166,3 +166,11 @@ input[type=checkbox]{width:22px;height:22px;accent-color:var(--g7)}
 .quiz-opt{background:#fff;border:1.5px solid var(--line);border-radius:12px;padding:12px 10px;font:inherit;font-weight:600;color:var(--ink);cursor:pointer;min-height:50px}
 .quiz-opt.ok{background:#e8f6ee;border-color:var(--ok);color:var(--ok)}
 .quiz-opt.bad{background:#fdecea;border-color:var(--bad);color:var(--bad)}
+
+/* Plan summary and Edit plan */
+.plan-summary{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.plan-summary .btn{flex:none}
+
+/* Bismillah banner, tappable to hear it */
+button.bismillah{display:block;width:100%;background:var(--gold-soft);border:1px solid var(--line);border-radius:14px;padding:8px 12px;color:var(--indigo);cursor:pointer;font-family:"Amiri Quran","Scheherazade New",serif}
+button.bismillah.playing{border-color:var(--gold);box-shadow:0 0 0 2px rgba(212,162,76,.4)}

@@ -34,8 +34,10 @@
         prayerMethod: "MWL",
         prayerAsr: "standard",
         adhan: true,
-        notifications: false
+        notifications: false,
+        reciter: "ar.alafasy"
       },
+      planSaved: false,
       plan: { surah: 1, ayah: 1 },
       memorised: {},
       days: [],
@@ -54,6 +56,8 @@
         d.days = Array.isArray(raw.days) ? raw.days : [];
         d.current = Object.assign(d.current, raw.current || {});
         if (typeof raw.arabicStars === "number") d.arabicStars = raw.arabicStars;
+        if (typeof raw.planSaved === "boolean") d.planSaved = raw.planSaved;
+        else if (raw.plan && (raw.plan.surah !== 1 || raw.plan.ayah !== 1 || (raw.settings && raw.settings.daily && raw.settings.daily !== 5))) d.planSaved = true;
       }
     } catch (e) { /* ignore */ }
     return d;
@@ -91,32 +95,157 @@
   function offlineMsg() { return "Could not load this surah. Please check your internet connection and try again."; }
 
   // ---------- audio ----------
-  var audio = new Audio();
-  audio.preload = "auto";
-  var queue = [], qi = 0, playingCb = null, playToken = 0;
-  function stopAudio() {
-    playToken++; queue = []; audio.pause();
-    if (playingCb) playingCb(null);
+  // Two audio players take turns: while one plays, the other preloads the next clip,
+  // so ayahs follow each other without a network pause. The same file is never fetched twice in a row
+  // because a repeated ayah simply replays the player that already holds it.
+  var SURAH_STARTS = SURAHS.map(function (x) { return x.s; });
+  function reciterId() { return L.reciterById(state.settings.reciter || L.DEFAULT_RECITER).id; }
+  function ayahUrl(s, a) { return L.audioUrl(reciterId(), s, a, SURAH_STARTS); }
+  function bismillahUrl() { return L.audioUrl(reciterId(), 1, 1, SURAH_STARTS); }
+  function itemUrl(it) { return it.bismillah ? bismillahUrl() : ayahUrl(it.s, it.a); }
+
+  var players = [new Audio(), new Audio()];
+  players.forEach(function (p) { p.preload = "auto"; });
+  var audio = players[0];
+  var queue = [], qi = 0, playingCb = null, playToken = 0, isPaused = false, currentItem = null;
+  var prefetched = {}; // url -> player index that holds it
+
+  function clearHighlights() {
     document.querySelectorAll(".item.playing").forEach(function (n) { n.classList.remove("playing"); });
+    document.querySelectorAll(".bismillah.playing").forEach(function (n) { n.classList.remove("playing"); });
   }
-  function playList(items, repeat, onChange) {
+  function stopAudio() {
+    playToken++; queue = []; isPaused = false; currentItem = null;
+    players.forEach(function (p) { try { p.pause(); } catch (e) { /* ignore */ } });
+    if (playingCb) playingCb(null);
+    playingCb = null;
+    clearHighlights();
+    updatePlayButtons();
+  }
+  function pauseAudio() {
+    if (!currentItem || isPaused) return;
+    isPaused = true;
+    try { audio.pause(); } catch (e) { /* ignore */ }
+    updatePlayButtons();
+  }
+  function resumeAudio() {
+    if (!isPaused) return;
+    isPaused = false;
+    var token = playToken;
+    var p = audio.play();
+    if (p && p.catch) p.catch(function () { if (token === playToken) { toast("Audio could not play. Audio needs an internet connection."); stopAudio(); } });
+    updatePlayButtons();
+  }
+  function isPlaying() { return !!currentItem && !isPaused; }
+
+  function playerHolding(url) {
+    for (var i = 0; i < players.length; i++) {
+      if (players[i]._url === url) return i;
+    }
+    return -1;
+  }
+  function prefetchNext() {
+    if (qi >= queue.length) return;
+    var url = itemUrl(queue[qi]);
+    if (audio._url === url) return; // same clip repeats, already loaded
+    var other = players[1 - players.indexOf(audio)];
+    if (other._url === url) return;
+    try { other._url = url; other.src = url; other.load(); } catch (e) { /* ignore */ }
+  }
+
+  // items: [{s, a}], repeat: times each ayah repeats.
+  // opts.bismillah: play Bismillah first (used when starting a surah from ayah 1).
+  function playList(items, repeat, onChange, opts) {
     stopAudio();
+    stopAdhanSafe();
     var token = playToken;
     queue = [];
-    items.forEach(function (it) { for (var r = 0; r < repeat; r++) queue.push(it); });
+    opts = opts || {};
+    if (opts.bismillah && items.length && L.startsWithBismillah(items[0].s, items[0].a)) {
+      queue.push({ s: items[0].s, a: 0, bismillah: true, kind: opts.kind });
+    }
+    items.forEach(function (it) { for (var r = 0; r < Math.max(1, repeat || 1); r++) queue.push(opts.kind ? { s: it.s, a: it.a, kind: opts.kind } : it); });
     qi = 0; playingCb = onChange || null;
+    var errorsInRow = 0;
+
+    function finish() {
+      if (playingCb) playingCb(null);
+      playingCb = null; currentItem = null;
+      clearHighlights();
+      updatePlayButtons();
+    }
     function next() {
       if (token !== playToken) return;
-      if (qi >= queue.length) { if (playingCb) playingCb(null); playingCb = null; return; }
+      if (qi >= queue.length) { finish(); return; }
       var it = queue[qi++];
+      var url = itemUrl(it);
+      var idx = playerHolding(url);
+      if (idx < 0) {
+        // Not preloaded: use the player that is not the one that just played.
+        idx = 1 - players.indexOf(audio);
+        players[idx]._url = url;
+        players[idx].src = url;
+      }
+      audio = players[idx];
+      currentItem = it;
       if (playingCb) playingCb(it);
-      audio.src = AUDIO + globalNo(it.s, it.a) + ".mp3";
+      highlightBismillah(it);
+      try { audio.currentTime = 0; } catch (e) { /* ignore */ }
+      audio.onended = function () { if (token !== playToken || isPaused) return; errorsInRow = 0; next(); };
+      audio.onerror = function () {
+        if (token !== playToken) return;
+        errorsInRow++;
+        audio._url = null;
+        if (errorsInRow >= 3 || qi >= queue.length) {
+          toast("Audio could not load. Audio needs an internet connection.");
+          stopAudio();
+          return;
+        }
+        toast("One ayah could not load. Continuing with the next one.");
+        next();
+      };
       var p = audio.play();
-      if (p && p.catch) p.catch(function () { if (token === playToken) { toast("Audio could not play. Audio needs an internet connection."); stopAudio(); } });
+      if (p && p.catch) p.catch(function (err) {
+        if (token !== playToken || isPaused) return;
+        if (err && err.name === "AbortError") return;
+        toast("Audio could not play. Audio needs an internet connection.");
+        stopAudio();
+      });
+      prefetchNext();
+      updatePlayButtons();
     }
-    audio.onended = next;
-    audio.onerror = function () { if (token === playToken) { toast("Audio could not load. Audio needs an internet connection."); stopAudio(); } };
     next();
+  }
+  function highlightBismillah(it) {
+    document.querySelectorAll(".bismillah.playing").forEach(function (n) { n.classList.remove("playing"); });
+    if (!it || !it.bismillah) return;
+    ["bismillah", "recBismillah", "studyBismillah"].forEach(function (id) {
+      var n = $(id); if (n && !n.hidden) n.classList.add("playing");
+    });
+  }
+  function playBismillahOnly() {
+    stopAudio();
+    stopAdhanSafe();
+    var token = playToken;
+    var p0 = players[0];
+    audio = p0; currentItem = { bismillah: true };
+    if (p0._url !== bismillahUrl()) { p0._url = bismillahUrl(); p0.src = bismillahUrl(); }
+    highlightBismillah(currentItem);
+    p0.onended = function () { if (token === playToken) { currentItem = null; clearHighlights(); updatePlayButtons(); } };
+    p0.onerror = function () { if (token === playToken) { toast("Audio could not load. Audio needs an internet connection."); stopAudio(); } };
+    try { p0.currentTime = 0; } catch (e) { /* ignore */ }
+    var pr = p0.play();
+    if (pr && pr.catch) pr.catch(function () { /* ignore */ });
+  }
+  function stopAdhanSafe() { try { if (typeof stopAdhan === "function") stopAdhan(); } catch (e) { /* ignore */ } }
+
+  // Play surah / Play range buttons turn into Pause while playing, and Resume while paused.
+  function updatePlayButtons() {
+    var surahBtn = $("playSurah"), rangeBtn = $("playRange");
+    if (!surahBtn || !rangeBtn) return;
+    var active = !!currentItem && currentItem.kind;
+    surahBtn.textContent = active === "surah" ? (isPaused ? "Resume surah" : "Pause surah") : "Play surah from the start";
+    rangeBtn.textContent = active === "range" ? (isPaused ? "Resume range" : "Pause range") : "Play range";
   }
 
   // ---------- Tajweed helpers ----------
@@ -289,10 +418,11 @@
     fillNumbers($("dailyTarget"), 1, 30, target);
     fillSurahSelect($("planSurah"), state.plan.surah);
     $("planAyah").value = state.plan.ayah;
+    paintPlan();
 
     var list = $("todayList"); list.textContent = "";
     var left = Math.max(0, target - done);
-    if (left === 0) list.appendChild(el("div", "card empty", "You reached your target for today. Well done! You can raise it in My plan below."));
+    if (left === 0) list.appendChild(el("div", "card empty", "You reached your target for today. Well done! You can raise it with Edit plan below."));
     nextNew(left).forEach(function (it) {
       var row = el("div", "item");
       var head = el("div", "item-head");
@@ -315,17 +445,31 @@
       rv.appendChild(el("div", "muted", memCount() ? "Nothing is due right now. Come back tomorrow." : "Once you memorise an ayah, it will come back here for revision."));
     }
   }
+  var planEditing = false;
+  function paintPlan() {
+    var showForm = L.planFormVisible(!!state.planSaved, planEditing);
+    $("planForm").hidden = !showForm;
+    $("planSummary").hidden = showForm;
+    $("cancelPlan").hidden = !state.planSaved;
+    var p = state.plan, daily = state.settings.daily;
+    $("planSummaryText").textContent = daily + (daily === 1 ? " ayah" : " ayahs") + " a day, starting at " + surahOf(p.surah).en + ", ayah " + p.ayah;
+  }
   $("savePlan").onclick = function () {
     var s = +$("planSurah").value, a = Math.max(1, Math.min(+$("planAyah").value || 1, surahOf(s).c));
     state.plan = { surah: s, ayah: a };
     state.settings.daily = +$("dailyTarget").value;
+    state.planSaved = true;
+    planEditing = false;
     save(); toast("Plan saved."); renderToday();
   };
+  $("editPlanBtn").onclick = function () { planEditing = true; renderToday(); };
+  $("cancelPlan").onclick = function () { planEditing = false; renderToday(); };
   $("planSurah").onchange = function () { $("planAyah").value = 1; };
 
   // ---------- MEMORISE ----------
   var curSurah = state.current.surah, memToken = 0;
   function renderMemorise() {
+    fillReciterSelects();
     fillSurahSelect($("surahSelect"), curSurah);
     fillNumbers($("repeatSel"), 1, 10, state.settings.repeat);
     $("showTajweed").checked = !!state.settings.tajweed;
@@ -343,7 +487,7 @@
     getSurah(curSurah).then(function (data) {
       if (token !== memToken) return;
       list.textContent = "";
-      $("bismillah").hidden = !(curSurah !== 1 && curSurah !== 9);
+      $("bismillah").hidden = !L.showBismillahHeader(curSurah);
       var useTj = $("showTajweed").checked;
       data.ar.forEach(function (txt, i) {
         var a = i + 1, k = key(curSurah, a), isMem = !!state.memorised[k];
@@ -351,7 +495,7 @@
         var head = el("div", "item-head");
         head.appendChild(el("span", "badge" + (isMem ? " done" : ""), String(a)));
         var acts = el("div", "item-actions");
-        var play = el("button", "btn small ghost", "Listen"); play.onclick = function () { playList([{ s: curSurah, a: a }], state.settings.repeat, markPlaying); };
+        var play = el("button", "btn small ghost", "Listen"); play.onclick = function () { playList([{ s: curSurah, a: a }], state.settings.repeat, markPlaying, { bismillah: a === 1 }); };
         var studyBtn = el("button", "btn small", "Study"); studyBtn.onclick = function () { openStudy(curSurah, a); };
         acts.appendChild(play); acts.appendChild(studyBtn); head.appendChild(acts);
         row.appendChild(head);
@@ -398,11 +542,37 @@
     loadSurahList();
   };
   $("playRange").onclick = function () {
+    if (currentItem && currentItem.kind === "range") { if (isPaused) resumeAudio(); else pauseAudio(); return; }
     var f = +$("rangeFrom").value, t = +$("rangeTo").value;
     if (t < f) { toast("The last ayah must come after the first ayah."); return; }
     var items = []; for (var a = f; a <= t; a++) items.push({ s: curSurah, a: a });
-    playList(items, +$("repeatSel").value, markPlaying);
+    playList(items, +$("repeatSel").value, markPlaying, { bismillah: f === 1, kind: "range" });
   };
+  $("playSurah").onclick = function () {
+    if (currentItem && currentItem.kind === "surah") { if (isPaused) resumeAudio(); else pauseAudio(); return; }
+    var items = [];
+    for (var a = 1; a <= surahOf(curSurah).c; a++) items.push({ s: curSurah, a: a });
+    $("rangeFrom").value = 1; $("rangeTo").value = surahOf(curSurah).c;
+    playList(items, 1, markPlaying, { bismillah: true, kind: "surah" });
+  };
+  $("bismillah").onclick = playBismillahOnly;
+  $("recBismillah").onclick = playBismillahOnly;
+  $("studyBismillah").onclick = playBismillahOnly;
+
+  function fillReciterSelects() {
+    document.querySelectorAll("select.reciterSel").forEach(function (sel) {
+      if (!sel.options.length) {
+        L.RECITERS.forEach(function (r) { var o = el("option", null, r.name); o.value = r.id; sel.appendChild(o); });
+      }
+      sel.value = reciterId();
+      sel.onchange = function () {
+        state.settings.reciter = L.reciterById(sel.value).id;
+        save(); stopAudio();
+        document.querySelectorAll("select.reciterSel").forEach(function (o) { o.value = state.settings.reciter; });
+        toast("Reciter: " + L.reciterById(state.settings.reciter).name);
+      };
+    });
+  }
   $("stopAudio").onclick = stopAudio;
 
   // ---------- STUDY overlay ----------
@@ -416,6 +586,7 @@
   }
   function loadStudy() {
     $("studyTitle").textContent = ref(study.s, study.a);
+    $("studyBismillah").hidden = !(study.a === 1 && L.showBismillahHeader(study.s));
     $("studyText").textContent = "Loading..."; $("studyEn").textContent = "";
     var s = study.s, a = study.a;
     getSurah(s).then(function (d) {
@@ -452,7 +623,7 @@
   });
   $("studyShuffle").onclick = function () { study.seed++; if (study.level === 0) { study.level = 0.5; document.querySelectorAll("#studyLevels .chip[data-level]").forEach(function (x) { x.classList.toggle("active", +x.dataset.level === 0.5); }); } paintStudy(); };
   $("studyClose").onclick = closeStudy;
-  $("studyPlay").onclick = function () { playList([{ s: study.s, a: study.a }], +$("studyRepeat").value); };
+  $("studyPlay").onclick = function () { playList([{ s: study.s, a: study.a }], +$("studyRepeat").value, null, { bismillah: study.a === 1 }); };
   $("studyStop").onclick = stopAudio;
   $("studyRepeat").onchange = function () { state.settings.repeat = +$("studyRepeat").value; save(); };
   function stepStudy(d) {
@@ -477,6 +648,7 @@
   var IS_IOS = /iPhone|iPad|iPod/i.test(navigator.userAgent || "");
   var rec = null, recText = "", recBusy = false;
   function renderRecite() {
+    fillReciterSelects();
     var c = state.current;
     fillSurahSelect($("recSurah"), c.surah);
     fillAyahSelect($("recAyah"), c.surah, c.ayah);
@@ -488,6 +660,7 @@
     stopRecognition(true);
     var s = +$("recSurah").value, a = +$("recAyah").value;
     state.current = { surah: s, ayah: a }; save();
+    $("recBismillah").hidden = !(a === 1 && L.showBismillahHeader(s));
     $("recResult").hidden = true; $("recStatus").textContent = ""; $("selfCheck").hidden = true;
     $("recText").textContent = "Loading..."; $("recEn").textContent = "";
     $("recTajweedBox").hidden = true;
@@ -532,7 +705,7 @@
   }
   $("recPrev").onclick = function () { recStep(-1); };
   $("recNext").onclick = function () { recStep(1); };
-  $("recListen").onclick = function () { playList([{ s: +$("recSurah").value, a: +$("recAyah").value }], 1); };
+  $("recListen").onclick = function () { var a = +$("recAyah").value; playList([{ s: +$("recSurah").value, a: a }], 1, null, { bismillah: a === 1 }); };
   $("selfShow").onclick = function () { $("recHide").checked = false; $("recEn").hidden = false; paintRecText(); };
   $("selfGood").onclick = function () { markStudied(); save(); updateStreak(); toast("Well done. Keep going."); };
 
@@ -620,7 +793,7 @@
     r.onstart = function () {
       if (mySession !== session) return;
       recBusy = true; $("recMic").classList.add("live"); $("recMic").textContent = "Stop";
-      $("recStatus").textContent = "Microphone is listening... recite now.";
+      $("recStatus").textContent = "Listening now, recite...";
     };
     r.onresult = function (ev) {
       if (finished) return;
@@ -634,7 +807,7 @@
     r.onerror = function (ev) { if (!finished) errCode = (ev && ev.error) || "unknown"; };
     r.onend = done;
     recBusy = true; $("recMic").classList.add("live"); $("recMic").textContent = "Stop";
-    $("recStatus").textContent = "Microphone is listening... recite now."; $("recResult").hidden = true;
+    $("recStatus").textContent = "Listening now, recite..."; $("recResult").hidden = true;
     try { r.start(); } catch (e) { errCode = "aborted"; done(); return; }
     clearTimeout(maxTimer);
     maxTimer = setTimeout(function () { if (rec === r) { try { r.stop(); } catch (e) { done(); } } }, 35000);
@@ -658,10 +831,42 @@
     }
     if (!recText) { toast("The ayah is still loading."); return; }
     stopAudio();
+    stopAdhanSafe();
     stopRecognition(true);
     userStopped = false;
-    runAttempt(1, session);
+    // A short ready click tells the user exactly when to start reciting.
+    var my = session;
+    recBusy = true; $("recMic").classList.add("live"); $("recMic").textContent = "Stop";
+    $("recStatus").textContent = "Get ready..."; $("recResult").hidden = true;
+    playReadyClick();
+    setTimeout(function () {
+      if (my !== session || userStopped) return;
+      runAttempt(1, my);
+    }, 160);
   };
+
+  // Soft two tone ready chime, about 90 ms, made with the Web Audio API.
+  var readyCtx = null;
+  function playReadyClick() {
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!readyCtx || readyCtx.state === "closed") readyCtx = new AC();
+      if (readyCtx.state === "suspended" && readyCtx.resume) readyCtx.resume();
+      var t0 = readyCtx.currentTime + 0.01;
+      [[880, 0, 0.07], [1318.5, 0.06, 0.09]].forEach(function (n) {
+        var osc = readyCtx.createOscillator();
+        var gain = readyCtx.createGain();
+        osc.type = "sine";
+        osc.frequency.value = n[0];
+        gain.gain.setValueAtTime(0.0001, t0 + n[1]);
+        gain.gain.exponentialRampToValueAtTime(0.35, t0 + n[1] + 0.008);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + n[1] + n[2]);
+        osc.connect(gain); gain.connect(readyCtx.destination);
+        osc.start(t0 + n[1]); osc.stop(t0 + n[1] + n[2] + 0.02);
+      });
+    } catch (e) { /* sound is optional */ }
+  }
 
   if (L.inAppBrowser(navigator.userAgent) && !isNativeApp()) $("inAppBanner").hidden = false;
   $("copyLinkBtn").onclick = function () {
@@ -754,6 +959,11 @@
   // ---------- PRAYER TIMES & ADHAN ----------
   var prayerTimer = null;
   var adhanAudio = new Audio();
+  var ADHAN_LOCAL = "assets/adhan.mp3";
+  adhanAudio.preload = "auto";
+  adhanAudio.src = ADHAN_LOCAL;
+  try { adhanAudio.load(); } catch (e) { /* ignore */ }
+  var adhanUsingRemote = false;
   var adhanCtx = null;
   var playedAdhanKey = "";
 
@@ -798,13 +1008,23 @@
   }
 
   function playAdhan() {
+    stopAudio();
     stopAdhan();
     $("stopAdhanBtn").hidden = false;
-    adhanAudio.src = ADHAN_URL;
-    adhanAudio.currentTime = 0;
+    // The Adhan is bundled in the app and preloaded, so it starts straight away.
+    var want = adhanUsingRemote ? ADHAN_URL : ADHAN_LOCAL;
+    if (!adhanAudio.src || adhanAudio.src.indexOf(want) < 0) adhanAudio.src = want;
+    try { adhanAudio.currentTime = 0; } catch (e) { /* ignore */ }
     var p = adhanAudio.play();
     adhanAudio.onended = function () { $("stopAdhanBtn").hidden = true; };
     adhanAudio.onerror = function () {
+      if (!adhanUsingRemote) {
+        adhanUsingRemote = true;
+        adhanAudio.src = ADHAN_URL;
+        var rp = adhanAudio.play();
+        if (rp && rp.catch) rp.catch(function () { /* ignore */ });
+        return;
+      }
       if (playFallbackChime()) toast("Playing offline Adhan chime.");
       else { $("stopAdhanBtn").hidden = true; toast("Could not play Adhan audio."); }
     };

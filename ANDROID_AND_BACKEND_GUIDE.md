@@ -26,15 +26,16 @@ The web app stays live at https://jhabeer.github.io/hifz-rafiq/ and works exactl
 2. `capacitor.config.json`: the Android app id (`com.jabir.mirqah`), the app name (`Mirqah`) and the folder the app is built from (`www`).
 3. `scripts/prepare-www.mjs`: copies the web app files into `www/` for the Android build. You do not need to edit it unless you add a new web file.
 4. `scripts/make-logo-svg.py`: draws the Mirqah logo SVG.
-5. `scripts/make-adhan-chime.py`: makes the Adhan chime sound.
+5. `scripts/make-adhan-chime.py`: the script that made the earlier chime sound.
 6. `android/app/src/main/AndroidManifest.xml`: the Android permissions (microphone, location, notifications, exact alarms).
 7. `android/app/src/main/java/com/jabir/mirqah/MainActivity.java`: the Android screen that holds the app, and the microphone and location permission handling.
 8. `android/app/src/main/res/values/strings.xml`: the app name shown under the icon on the phone.
 9. `android/app/src/main/res/values/colors.xml`: the Android brand colours.
 10. `android/app/src/main/res/mipmap-*/`: the Android home screen icons in every size.
-11. `android/app/src/main/res/raw/adhan.wav`: the Adhan chime played by prayer notifications. Replace this file with your own recording if you like, keeping the same file name in lowercase.
+11. `android/app/src/main/res/raw/adhan.mp3`: a short opening clip of the real Adhan, played by prayer notifications. Replace this file with your own recording if you like, keeping the same file name in lowercase.
+12. `assets/adhan.mp3`: the full Adhan recording bundled inside the app, so Test Adhan starts straight away.
 12. `android/app/build.gradle`: the Android package id and version numbers.
-13. `.github/workflows/build-android-apk.yml`: the automatic APK builder on GitHub.
+14. `.github/workflows/build-android-apk.yml`: the automatic APK builder on GitHub.
 
 ### Backend files
 

@@ -314,16 +314,90 @@ t("index.html loads config, native bridge and backend, and the service worker ca
 t("Android project has the Adhan sound, permissions and app id", () => {
   const man = fs.readFileSync(path.join(ROOT, "android/app/src/main/AndroidManifest.xml"), "utf8");
   ["INTERNET", "RECORD_AUDIO", "MODIFY_AUDIO_SETTINGS", "ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION", "POST_NOTIFICATIONS", "SCHEDULE_EXACT_ALARM", "RECEIVE_BOOT_COMPLETED", "VIBRATE", "WAKE_LOCK"].forEach((p) => assert.ok(man.includes("android.permission." + p), p));
-  const wav = fs.readFileSync(path.join(ROOT, "android/app/src/main/res/raw/adhan.wav"));
-  assert.strictEqual(wav.slice(0, 4).toString(), "RIFF");
-  assert.strictEqual(wav.slice(8, 12).toString(), "WAVE");
-  assert.strictEqual(wav.readUInt16LE(20), 1); // PCM
-  assert.strictEqual(wav.readUInt16LE(34), 16); // 16 bit
-  assert.ok(wav.length > 150000 && wav.length < 400000);
+  const mp3 = fs.readFileSync(path.join(ROOT, "android/app/src/main/res/raw/adhan.mp3"));
+  const isId3 = mp3.slice(0, 3).toString() === "ID3";
+  const isFrame = mp3[0] === 0xff && (mp3[1] & 0xe0) === 0xe0;
+  assert.ok(isId3 || isFrame, "notification sound is an MP3");
+  assert.ok(mp3.length > 50000 && mp3.length <= 500000);
+  assert.ok(!fs.existsSync(path.join(ROOT, "android/app/src/main/res/raw/adhan.wav")), "only one adhan resource");
   const cap = JSON.parse(fs.readFileSync(path.join(ROOT, "capacitor.config.json"), "utf8"));
   assert.strictEqual(cap.appId, "com.jabir.mirqah");
   assert.strictEqual(cap.webDir, "www");
 });
 
+
+
+// ---------- Plan hibernation, Bismillah, reciters and local Adhan ----------
+t("plan form shows on first launch, hides after saving, and reopens with Edit plan", () => {
+  assert.strictEqual(L.planFormVisible(false, false), true);
+  assert.strictEqual(L.planFormVisible(true, false), false);
+  assert.strictEqual(L.planFormVisible(true, true), true);
+  const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
+  assert.ok(html.includes('id="editPlanBtn"'));
+  assert.ok(html.includes('id="planSummary"'));
+  assert.ok(html.includes('id="cancelPlan"'));
+  const app = fs.readFileSync(path.join(ROOT, "app.js"), "utf8");
+  assert.ok(app.includes("state.planSaved = true;"));
+});
+
+t("Bismillah header rules: hidden for Al-Fatihah and At-Tawbah, shown for all other surahs", () => {
+  assert.strictEqual(L.showBismillahHeader(1), false);
+  assert.strictEqual(L.showBismillahHeader(9), false);
+  for (let s = 2; s <= 114; s++) if (s !== 9) assert.strictEqual(L.showBismillahHeader(s), true, "surah " + s);
+  const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
+  ["bismillah", "recBismillah", "studyBismillah"].forEach((id) => assert.ok(html.includes('id="' + id + '"'), id));
+});
+
+t("recitation starts with Bismillah only from ayah 1 of surahs other than 1 and 9", () => {
+  assert.strictEqual(L.startsWithBismillah(2, 1), true);
+  assert.strictEqual(L.startsWithBismillah(114, 1), true);
+  assert.strictEqual(L.startsWithBismillah(1, 1), false);
+  assert.strictEqual(L.startsWithBismillah(9, 1), false);
+  assert.strictEqual(L.startsWithBismillah(2, 5), false);
+  const app = fs.readFileSync(path.join(ROOT, "app.js"), "utf8");
+  assert.ok(app.includes("playBismillahOnly"));
+  assert.ok(app.includes('kind: "surah"'));
+});
+
+t("expanded reciter list has at least 10 reciters with correct audio URLs", () => {
+  assert.ok(L.RECITERS.length >= 10);
+  const ids = L.RECITERS.map((r) => r.id);
+  assert.strictEqual(new Set(ids).size, ids.length);
+  ["ar.alafasy", "ar.husary", "ar.husarymujawwad", "Abdul_Basit_Murattal_192kbps", "ar.minshawi", "ar.mahermuaiqly", "Abdurrahmaan_As-Sudais_192kbps", "Saood_ash-Shuraym_128kbps", "ar.shaatree", "ar.muhammadayyoub"].forEach((id) => assert.ok(ids.includes(id), id));
+});
+
+t("reciter audio URLs use global ayah numbers or surah ayah file names", () => {
+  const src = fs.readFileSync(path.join(ROOT, "surahs.js"), "utf8");
+  const sandbox = { window: {} };
+  require("vm").runInNewContext(src, sandbox);
+  const starts = sandbox.window.SURAHS.map((x) => x.s);
+  assert.strictEqual(L.audioUrl("ar.alafasy", 2, 1, starts), "https://cdn.islamic.network/quran/audio/128/ar.alafasy/8.mp3");
+  assert.strictEqual(L.audioUrl("ar.husary", 1, 7, starts), "https://cdn.islamic.network/quran/audio/128/ar.husary/7.mp3");
+  assert.strictEqual(L.audioUrl("Abdul_Basit_Murattal_192kbps", 2, 5, starts), "https://everyayah.com/data/Abdul_Basit_Murattal_192kbps/002005.mp3");
+  assert.strictEqual(L.audioUrl("Saood_ash-Shuraym_128kbps", 114, 6, starts), "https://everyayah.com/data/Saood_ash-Shuraym_128kbps/114006.mp3");
+  assert.strictEqual(L.audioUrl("not-a-reciter", 1, 1, starts), "https://cdn.islamic.network/quran/audio/128/ar.alafasy/1.mp3");
+});
+
+t("Adhan is bundled locally, preloaded, and cached for offline instant playback", () => {
+  const mp3 = fs.readFileSync(path.join(ROOT, "assets/adhan.mp3"));
+  assert.ok(mp3.length > 250000 && mp3.length < 900000);
+  const app = fs.readFileSync(path.join(ROOT, "app.js"), "utf8");
+  assert.ok(app.includes('var ADHAN_LOCAL = "assets/adhan.mp3"'));
+  assert.ok(app.includes("adhanAudio.preload = \"auto\""));
+  const sw = fs.readFileSync(path.join(ROOT, "sw.js"), "utf8");
+  assert.ok(sw.includes('"assets/adhan.mp3"'));
+  assert.ok(fs.readFileSync(path.join(ROOT, "scripts/prepare-www.mjs"), "utf8").includes('"assets"'));
+});
+
+
+t("Recite screen shows Tajweed notes below Check yourself, and the manifest lets speech recognition find its service", () => {
+  const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
+  assert.ok(html.indexOf('id="recTajweedBox"') > html.indexOf('id="selfGood"'));
+  const man = fs.readFileSync(path.join(ROOT, "android/app/src/main/AndroidManifest.xml"), "utf8");
+  assert.ok(/<queries>[\s\S]*android\.speech\.RecognitionService[\s\S]*<\/queries>/.test(man));
+  const app = fs.readFileSync(path.join(ROOT, "app.js"), "utf8");
+  assert.ok(app.includes("playReadyClick()"));
+  assert.ok(app.includes("Listening now, recite..."));
+});
 
 console.log("\n" + passed + " tests passed");

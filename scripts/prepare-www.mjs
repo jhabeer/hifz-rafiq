@@ -12,7 +12,7 @@ const files = [
   "prayer.js", "arabic.js", "config.js", "backend.js", "native.js",
   "sw.js", "manifest.webmanifest"
 ];
-const dirs = ["icons"];
+const dirs = ["icons", "assets"];
 
 const missing = files.filter((f) => !existsSync(join(root, f)));
 if (missing.length) {

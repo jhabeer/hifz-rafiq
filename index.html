@@ -51,7 +51,14 @@
     <div class="card" id="todayRevise"></div>
 
     <h3>My plan</h3>
-    <div class="card form">
+    <div class="card plan-summary" id="planSummary" hidden>
+      <div>
+        <div class="muted">Your plan</div>
+        <div id="planSummaryText"></div>
+      </div>
+      <button class="btn small ghost" id="editPlanBtn">Edit plan</button>
+    </div>
+    <div class="card form" id="planForm">
       <label>Ayahs to memorise each day
         <select id="dailyTarget"></select>
       </label>
@@ -61,7 +68,10 @@
       <label>Starting ayah number
         <input type="number" id="planAyah" min="1" value="1" inputmode="numeric">
       </label>
-      <button class="btn" id="savePlan">Save my plan</button>
+      <div class="row2">
+        <button class="btn" id="savePlan">Save my plan</button>
+        <button class="btn ghost" id="cancelPlan" hidden>Cancel</button>
+      </div>
     </div>
   </section>
 
@@ -85,13 +95,17 @@
         <button class="btn" id="playRange">Play range</button>
         <button class="btn ghost" id="stopAudio">Stop</button>
       </div>
+      <button class="btn gold" id="playSurah">Play surah from the start</button>
+      <label>Reciter
+        <select id="reciterSel" class="reciterSel"></select>
+      </label>
       <div class="row2">
         <label class="check"><input type="checkbox" id="showEnglish" checked> Show English</label>
         <label class="check"><input type="checkbox" id="showTajweed" checked> Tajweed colours</label>
       </div>
       <div id="memTajweedLegend" class="tj-legend"></div>
     </div>
-    <div id="bismillah" class="bismillah" lang="ar" dir="rtl" hidden>بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ</div>
+    <button type="button" id="bismillah" class="bismillah" lang="ar" dir="rtl" hidden title="Tap to hear Bismillah" aria-label="Bismillah. Tap to hear it.">بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ</button>
     <div id="ayahList" class="list"></div>
   </section>
 
@@ -111,6 +125,9 @@
         <button class="btn ghost" id="recPrev">Previous ayah</button>
         <button class="btn ghost" id="recNext">Next ayah</button>
       </div>
+      <label>Reciter
+        <select id="reciterSel2" class="reciterSel"></select>
+      </label>
       <label>Voice recognition dialect
         <select id="recLang">
           <option value="ar-SA">Arabic (Saudi Arabia, recommended)</option>
@@ -124,9 +141,9 @@
       </div>
     </div>
     <div class="card">
+      <button type="button" id="recBismillah" class="bismillah" lang="ar" dir="rtl" hidden title="Tap to hear Bismillah" aria-label="Bismillah. Tap to hear it.">بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ</button>
       <div id="recText" class="arabic" lang="ar" dir="rtl"></div>
       <div id="recEn" class="en"></div>
-      <div id="recTajweedBox" class="tj-box" hidden></div>
       <div class="row2" style="margin-top:10px">
         <button class="btn" id="recListen">Listen first</button>
         <button class="btn mic" id="recMic">Start reciting</button>
@@ -141,6 +158,7 @@
           <button class="btn" id="selfGood">I recited it well</button>
         </div>
       </div>
+      <div id="recTajweedBox" class="tj-box" hidden></div>
     </div>
   </section>
 
@@ -291,6 +309,7 @@
       <h2 id="studyTitle">Study</h2>
       <button class="icon-btn" id="studyClose" aria-label="Close">Close</button>
     </div>
+    <button type="button" id="studyBismillah" class="bismillah" lang="ar" dir="rtl" hidden title="Tap to hear Bismillah" aria-label="Bismillah. Tap to hear it.">بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ</button>
     <div id="studyText" class="arabic" lang="ar" dir="rtl"></div>
     <div id="studyEn" class="en"></div>
     <div class="chips" id="studyLevels">
