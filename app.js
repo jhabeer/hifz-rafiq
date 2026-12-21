@@ -97,47 +97,166 @@
   function offlineMsg() { return "Could not load this surah. Please check your internet connection and try again."; }
 
   // ---------- audio ----------
-  // Two audio players take turns: while one plays, the other preloads the next clip,
-  // so ayahs follow each other without a network pause. The same file is never fetched twice in a row
-  // because a repeated ayah simply replays the player that already holds it.
+  // Inside the Android app, recitation runs in MirqahRecitationService (native foreground MediaPlayer)
+  // so it keeps playing smoothly when the screen closes, auto-advances ayahs with a natural 1.2s pause,
+  // auto-resumes after transient interruptions, and continues from the exact ayah and position.
+  // On the web/PWA, two HTML5 audio players take turns with the same 1.2s pause and bookmark resume.
   var SURAH_STARTS = SURAHS.map(function (x) { return x.s; });
+  var VERSE_GAP_MS = 1200;
+  var BOOKMARK_KEY = "hifzrafiq.audioBookmark.v1";
+
   function reciterId() { return L.reciterById(state.settings.reciter || L.DEFAULT_RECITER).id; }
+  function reciterName() { return L.reciterById(state.settings.reciter || L.DEFAULT_RECITER).name; }
   function ayahUrl(s, a) { return L.audioUrl(reciterId(), s, a, SURAH_STARTS); }
   function bismillahUrl() { return L.audioUrl(reciterId(), 1, 1, SURAH_STARTS); }
   function itemUrl(it) { return it.bismillah ? bismillahUrl() : ayahUrl(it.s, it.a); }
 
+  function loadAudioBookmark() {
+    try {
+      var raw = JSON.parse(localStorage.getItem(BOOKMARK_KEY) || "null");
+      return raw && typeof raw === "object" ? raw : null;
+    } catch (e) { return null; }
+  }
+  function saveAudioBookmark(bm) {
+    if (!bm) return;
+    try { localStorage.setItem(BOOKMARK_KEY, JSON.stringify(bm)); } catch (e) { /* ignore */ }
+  }
+  function clearAudioBookmark() {
+    try { localStorage.removeItem(BOOKMARK_KEY); } catch (e) { /* ignore */ }
+  }
+
+  function makeQueueId(items, opts) {
+    opts = opts || {};
+    if (!items || !items.length) return "";
+    if (opts.kind === "surah") return "surah:" + items[0].s;
+    if (opts.kind === "range") return "range:" + items[0].s + ":" + items[0].a + "-" + items[items.length - 1].a + ":r" + Math.max(1, opts.repeatEach || 1);
+    if (items.length === 1) return "single:" + items[0].s + ":" + items[0].a;
+    return "list:" + items[0].s + ":" + items[0].a + ":" + items.length;
+  }
+
+  function buildTracks(items, opts) {
+    opts = opts || {};
+    var N = window.HifzNative || window.MirqahNative;
+    var qOpts = {
+      bismillah: !!opts.bismillah,
+      kind: opts.kind || "",
+      reciterName: reciterName(),
+      bismillahUrl: bismillahUrl(),
+      startsWithBismillah: L.startsWithBismillah,
+      surahNameFor: function (n) { return surahOf(n) ? surahOf(n).en : ("Surah " + n); },
+      urlFor: itemUrl
+    };
+    if (N && typeof N.buildRecitationQueue === "function") {
+      return N.buildRecitationQueue(items, qOpts);
+    }
+    var out = [];
+    if (qOpts.bismillah && items.length && L.startsWithBismillah(items[0].s, items[0].a)) {
+      out.push({ url: bismillahUrl(), surah: items[0].s, ayah: 0, bismillah: true, title: "Bismillah", subtitle: qOpts.reciterName, kind: qOpts.kind });
+    }
+    items.forEach(function (it) {
+      out.push({ url: itemUrl(it), surah: it.s, ayah: it.a, bismillah: !!it.bismillah, title: ref(it.s, it.a), subtitle: qOpts.reciterName, kind: opts.kind || "" });
+    });
+    return out;
+  }
+
+  function resolveResume(tracks, queueId, repeatEach) {
+    var N = window.HifzNative || window.MirqahNative;
+    var bm = loadAudioBookmark();
+    if (N && typeof N.resolveResumeStart === "function") {
+      return N.resolveResumeStart(tracks, bm, { queueId: queueId, reciter: reciterId(), repeatEach: repeatEach });
+    }
+    return { resumed: false, startIndex: 0, startRepeat: 1, startPositionMs: 0 };
+  }
+
   var players = [new Audio(), new Audio()];
   players.forEach(function (p) { p.preload = "auto"; });
   var audio = players[0];
-  var queue = [], qi = 0, playingCb = null, playToken = 0, isPaused = false, currentItem = null;
-  var prefetched = {}; // url -> player index that holds it
+  var queue = [], qi = 0, curRepeat = 1, curRepeatEach = 1, activeQueueId = "";
+  var playingCb = null, playToken = 0, isPaused = false, currentItem = null;
+  var gapTimer = null;
+  var nativeAudioActive = false;
+
+  function useNativeAudio() {
+    var N = window.HifzNative || window.MirqahNative;
+    return !!(N && typeof N.canUseNativeAudio === "function" && N.canUseNativeAudio());
+  }
+
+  function clearGapTimer() {
+    if (gapTimer) { clearTimeout(gapTimer); gapTimer = null; }
+  }
 
   function clearHighlights() {
     document.querySelectorAll(".item.playing").forEach(function (n) { n.classList.remove("playing"); });
     document.querySelectorAll(".bismillah.playing").forEach(function (n) { n.classList.remove("playing"); });
   }
-  function stopAudio() {
-    playToken++; queue = []; isPaused = false; currentItem = null;
+
+  function stopAudio(opts) {
+    opts = opts || {};
+    playToken++;
+    clearGapTimer();
+    queue = [];
+    qi = 0;
+    isPaused = false;
+    currentItem = null;
+    if (!opts.keepBookmark) clearAudioBookmark();
     players.forEach(function (p) { try { p.pause(); } catch (e) { /* ignore */ } });
+    if (nativeAudioActive || (useNativeAudio() && !opts.skipNative)) {
+      nativeAudioActive = false;
+      var N = window.HifzNative || window.MirqahNative;
+      if (N && N.stopNativeAudio) N.stopNativeAudio();
+    }
     if (playingCb) playingCb(null);
     playingCb = null;
     clearHighlights();
     updatePlayButtons();
   }
+
   function pauseAudio() {
     if (!currentItem || isPaused) return;
     isPaused = true;
+    clearGapTimer();
+    if (nativeAudioActive && useNativeAudio()) {
+      var N = window.HifzNative || window.MirqahNative;
+      if (N && N.pauseNativeAudio) N.pauseNativeAudio();
+      updatePlayButtons();
+      return;
+    }
     try { audio.pause(); } catch (e) { /* ignore */ }
+    var posMs = Math.max(0, Math.floor((audio.currentTime || 0) * 1000));
+    if (activeQueueId) {
+      saveAudioBookmark({
+        queueId: activeQueueId,
+        surah: currentItem.s,
+        ayah: currentItem.a,
+        bismillah: !!currentItem.bismillah,
+        index: Math.max(0, qi),
+        repeat: curRepeat,
+        repeatEach: curRepeatEach,
+        repeatQueue: false,
+        positionMs: posMs,
+        reciter: reciterId(),
+        speed: 1,
+        updatedAt: Date.now()
+      });
+    }
     updatePlayButtons();
   }
+
   function resumeAudio() {
     if (!isPaused) return;
     isPaused = false;
+    if (nativeAudioActive && useNativeAudio()) {
+      var N = window.HifzNative || window.MirqahNative;
+      if (N && N.resumeNativeAudio) N.resumeNativeAudio();
+      updatePlayButtons();
+      return;
+    }
     var token = playToken;
     var p = audio.play();
-    if (p && p.catch) p.catch(function () { if (token === playToken) { toast("Audio could not play. Audio needs an internet connection."); stopAudio(); } });
+    if (p && p.catch) p.catch(function () { if (token === playToken) { toast("Audio could not play. Audio needs an internet connection."); stopAudio({ keepBookmark: true }); } });
     updatePlayButtons();
   }
+
   function isPlaying() { return !!currentItem && !isPaused; }
 
   function playerHolding(url) {
@@ -146,44 +265,152 @@
     }
     return -1;
   }
-  function prefetchNext() {
-    if (qi >= queue.length) return;
-    var url = itemUrl(queue[qi]);
-    if (audio._url === url) return; // same clip repeats, already loaded
+  function prefetchNextWeb() {
+    if (qi + 1 >= queue.length) return;
+    var url = queue[qi + 1].url;
+    if (audio._url === url) return;
     var other = players[1 - players.indexOf(audio)];
     if (other._url === url) return;
     try { other._url = url; other.src = url; other.load(); } catch (e) { /* ignore */ }
   }
 
+  function applyNativeAudioState(ev) {
+    if (!ev || typeof ev !== "object") return;
+    var st = ev.state || "idle";
+    if (ev.reason === "ayah_skipped") {
+      toast("One ayah could not load. Continuing with the next one.");
+    }
+    if (st === "playing" || st === "loading" || st === "paused") {
+      nativeAudioActive = true;
+      isPaused = st === "paused";
+      if (ev.queueId) activeQueueId = ev.queueId;
+      if (ev.item && typeof ev.item === "object") {
+        currentItem = {
+          s: ev.item.surah,
+          a: ev.item.ayah,
+          bismillah: !!ev.item.bismillah,
+          kind: ev.item.kind || ""
+        };
+        if (playingCb) playingCb(currentItem);
+        else markPlaying(currentItem);
+        highlightBismillah(currentItem);
+        if (activeQueueId) {
+          saveAudioBookmark({
+            queueId: activeQueueId,
+            surah: currentItem.s,
+            ayah: currentItem.a,
+            bismillah: !!currentItem.bismillah,
+            index: typeof ev.index === "number" ? ev.index : 0,
+            repeat: typeof ev.repeat === "number" ? ev.repeat : 1,
+            repeatEach: typeof ev.repeatEach === "number" ? ev.repeatEach : 1,
+            repeatQueue: !!ev.repeatQueue,
+            positionMs: typeof ev.positionMs === "number" ? ev.positionMs : 0,
+            reciter: reciterId(),
+            speed: typeof ev.speed === "number" ? ev.speed : 1,
+            updatedAt: Date.now()
+          });
+        }
+      }
+      updatePlayButtons();
+      return;
+    }
+    if (st === "ended" || st === "idle" || st === "error") {
+      nativeAudioActive = false;
+      isPaused = false;
+      currentItem = null;
+      if (st === "ended" || ev.reason === "stopped") clearAudioBookmark();
+      if (st === "error") toast(ev.reason || "Audio could not load. Audio needs an internet connection.");
+      if (playingCb) playingCb(null);
+      clearHighlights();
+      updatePlayButtons();
+    }
+  }
+
+  function syncNativeAudioFromService() {
+    if (!useNativeAudio()) return;
+    var N = window.HifzNative || window.MirqahNative;
+    if (!N || !N.getNativeAudioState) return;
+    N.getNativeAudioState().then(function (st) {
+      if (st && (st.state === "playing" || st.state === "loading" || st.state === "paused" || nativeAudioActive)) {
+        applyNativeAudioState(st);
+      }
+    }, function () { /* ignore */ });
+  }
+
   // items: [{s, a}], repeat: times each ayah repeats.
   // opts.bismillah: play Bismillah first (used when starting a surah from ayah 1).
   function playList(items, repeat, onChange, opts) {
-    stopAudio();
+    stopAudio({ keepBookmark: true, skipNative: true });
     stopAdhanSafe();
-    var token = playToken;
-    queue = [];
     opts = opts || {};
-    if (opts.bismillah && items.length && L.startsWithBismillah(items[0].s, items[0].a)) {
-      queue.push({ s: items[0].s, a: 0, bismillah: true, kind: opts.kind });
+    var rep = Math.max(1, repeat || 1);
+    var tracks = buildTracks(items, opts);
+    if (!tracks.length) return;
+    var qid = makeQueueId(items, { kind: opts.kind, repeatEach: rep });
+    var start = opts.fromStart ? { resumed: false, startIndex: 0, startRepeat: 1, startPositionMs: 0 } : resolveResume(tracks, qid, rep);
+
+    activeQueueId = qid;
+    playingCb = onChange || null;
+    curRepeatEach = rep;
+
+    if (useNativeAudio()) {
+      var N = window.HifzNative || window.MirqahNative;
+      nativeAudioActive = true;
+      isPaused = false;
+      var firstTrack = tracks[start.startIndex] || tracks[0];
+      currentItem = { s: firstTrack.surah, a: firstTrack.ayah, bismillah: !!firstTrack.bismillah, kind: firstTrack.kind || opts.kind || "" };
+      if (playingCb) playingCb(currentItem);
+      highlightBismillah(currentItem);
+      updatePlayButtons();
+      if (start.resumed) {
+        toast("Continuing " + (firstTrack.bismillah ? "Bismillah" : ref(firstTrack.surah, firstTrack.ayah)));
+      }
+      N.playNativeQueue({
+        items: tracks,
+        startIndex: start.startIndex,
+        startRepeat: start.startRepeat,
+        startPositionMs: start.startPositionMs,
+        speed: opts.speed || 1.0,
+        repeatEach: rep,
+        repeatQueue: !!opts.repeatQueue,
+        queueId: qid
+      }).catch(function () {
+        nativeAudioActive = false;
+        toast("Audio could not play. Audio needs an internet connection.");
+        stopAudio({ keepBookmark: true });
+      });
+      return;
     }
-    items.forEach(function (it) { for (var r = 0; r < Math.max(1, repeat || 1); r++) queue.push(opts.kind ? { s: it.s, a: it.a, kind: opts.kind } : it); });
-    qi = 0; playingCb = onChange || null;
+
+    // Web / PWA fallback with dual-player preloading, 1.2s verse gap, and bookmark resume.
+    var token = playToken;
+    queue = tracks;
+    qi = start.startIndex;
+    curRepeat = start.startRepeat;
+    var pendingSeekSec = start.startPositionMs > 0 ? start.startPositionMs / 1000 : 0;
     var errorsInRow = 0;
 
+    if (start.resumed && tracks[qi]) {
+      toast("Continuing " + (tracks[qi].bismillah ? "Bismillah" : ref(tracks[qi].surah, tracks[qi].ayah)));
+    }
+
     function finish() {
+      clearGapTimer();
+      clearAudioBookmark();
       if (playingCb) playingCb(null);
       playingCb = null; currentItem = null;
       clearHighlights();
       updatePlayButtons();
     }
-    function next() {
+
+    function playCurrent(seekSec) {
       if (token !== playToken) return;
       if (qi >= queue.length) { finish(); return; }
-      var it = queue[qi++];
-      var url = itemUrl(it);
+      var tr = queue[qi];
+      var it = { s: tr.surah, a: tr.ayah, bismillah: !!tr.bismillah, kind: tr.kind || opts.kind || "" };
+      var url = tr.url;
       var idx = playerHolding(url);
       if (idx < 0) {
-        // Not preloaded: use the player that is not the one that just played.
         idx = 1 - players.indexOf(audio);
         players[idx]._url = url;
         players[idx].src = url;
@@ -192,32 +419,83 @@
       currentItem = it;
       if (playingCb) playingCb(it);
       highlightBismillah(it);
-      try { audio.currentTime = 0; } catch (e) { /* ignore */ }
-      audio.onended = function () { if (token !== playToken || isPaused) return; errorsInRow = 0; next(); };
+      saveAudioBookmark({
+        queueId: qid,
+        surah: it.s,
+        ayah: it.a,
+        bismillah: !!it.bismillah,
+        index: qi,
+        repeat: curRepeat,
+        repeatEach: rep,
+        repeatQueue: !!opts.repeatQueue,
+        positionMs: Math.max(0, Math.floor((seekSec || 0) * 1000)),
+        reciter: reciterId(),
+        speed: 1,
+        updatedAt: Date.now()
+      });
+
+      var appliedSeek = false;
+      function applySeek() {
+        if (appliedSeek) return;
+        appliedSeek = true;
+        try { audio.currentTime = seekSec > 0 ? seekSec : 0; } catch (e) { /* ignore */ }
+      }
+      if (audio.readyState >= 1) applySeek();
+      else audio.onloadedmetadata = applySeek;
+
+      audio.onended = function () {
+        if (token !== playToken || isPaused) return;
+        errorsInRow = 0;
+        clearGapTimer();
+        var shouldRepeat = !tr.bismillah && curRepeat < rep;
+        if (!shouldRepeat) prefetchNextWeb();
+        gapTimer = setTimeout(function () {
+          gapTimer = null;
+          if (token !== playToken || isPaused) return;
+          if (shouldRepeat) {
+            curRepeat++;
+            playCurrent(0);
+          } else if (qi + 1 < queue.length) {
+            qi++;
+            curRepeat = 1;
+            playCurrent(0);
+          } else if (opts.repeatQueue && queue.length) {
+            qi = 0;
+            curRepeat = 1;
+            playCurrent(0);
+          } else {
+            finish();
+          }
+        }, VERSE_GAP_MS);
+      };
       audio.onerror = function () {
         if (token !== playToken) return;
         errorsInRow++;
         audio._url = null;
-        if (errorsInRow >= 3 || qi >= queue.length) {
+        if (errorsInRow >= 3 || qi + 1 >= queue.length) {
           toast("Audio could not load. Audio needs an internet connection.");
-          stopAudio();
+          stopAudio({ keepBookmark: true });
           return;
         }
         toast("One ayah could not load. Continuing with the next one.");
-        next();
+        qi++;
+        curRepeat = 1;
+        playCurrent(0);
       };
       var p = audio.play();
       if (p && p.catch) p.catch(function (err) {
         if (token !== playToken || isPaused) return;
         if (err && err.name === "AbortError") return;
         toast("Audio could not play. Audio needs an internet connection.");
-        stopAudio();
+        stopAudio({ keepBookmark: true });
       });
-      prefetchNext();
+      prefetchNextWeb();
       updatePlayButtons();
     }
-    next();
+
+    playCurrent(pendingSeekSec);
   }
+
   function highlightBismillah(it) {
     document.querySelectorAll(".bismillah.playing").forEach(function (n) { n.classList.remove("playing"); });
     if (!it || !it.bismillah) return;
@@ -226,28 +504,31 @@
     });
   }
   function playBismillahOnly() {
-    stopAudio();
-    stopAdhanSafe();
-    var token = playToken;
-    var p0 = players[0];
-    audio = p0; currentItem = { bismillah: true };
-    if (p0._url !== bismillahUrl()) { p0._url = bismillahUrl(); p0.src = bismillahUrl(); }
-    highlightBismillah(currentItem);
-    p0.onended = function () { if (token === playToken) { currentItem = null; clearHighlights(); updatePlayButtons(); } };
-    p0.onerror = function () { if (token === playToken) { toast("Audio could not load. Audio needs an internet connection."); stopAudio(); } };
-    try { p0.currentTime = 0; } catch (e) { /* ignore */ }
-    var pr = p0.play();
-    if (pr && pr.catch) pr.catch(function () { /* ignore */ });
+    playList([{ s: 1, a: 1, bismillah: true }], 1, null, { bismillah: false, fromStart: true });
   }
   function stopAdhanSafe() { try { if (typeof stopAdhan === "function") stopAdhan(); } catch (e) { /* ignore */ } }
 
-  // Play surah / Play range buttons turn into Pause while playing, and Resume while paused.
+  // Play surah / Play range buttons turn into Pause while playing, Resume while paused,
+  // or Continue (ayah X) when a saved bookmark is ready to pick up where it stopped.
   function updatePlayButtons() {
     var surahBtn = $("playSurah"), rangeBtn = $("playRange");
     if (!surahBtn || !rangeBtn) return;
     var active = !!currentItem && currentItem.kind;
-    surahBtn.textContent = active === "surah" ? (isPaused ? "Resume surah" : "Pause surah") : "Play surah from the start";
-    rangeBtn.textContent = active === "range" ? (isPaused ? "Resume range" : "Pause range") : "Play range";
+    var bm = loadAudioBookmark();
+    var sameRec = bm && bm.reciter === reciterId();
+    var hasSurahBm = sameRec && bm.queueId === ("surah:" + curSurah) && (bm.index > 0 || (bm.positionMs || 0) >= 800);
+    var rf = $("rangeFrom") ? +$("rangeFrom").value : 1;
+    var rt = $("rangeTo") ? +$("rangeTo").value : 1;
+    var rp = $("repeatSel") ? Math.max(1, +$("repeatSel").value || 1) : 1;
+    var hasRangeBm = sameRec && bm.queueId === ("range:" + curSurah + ":" + rf + "-" + rt + ":r" + rp) && (bm.index > 0 || (bm.positionMs || 0) >= 800 || (bm.repeat || 1) > 1);
+
+    if (active === "surah") surahBtn.textContent = isPaused ? "Resume surah" : "Pause surah";
+    else if (hasSurahBm) surahBtn.textContent = "Continue surah (ayah " + (bm.ayah || 1) + ")";
+    else surahBtn.textContent = "Play surah from the start";
+
+    if (active === "range") rangeBtn.textContent = isPaused ? "Resume range" : "Pause range";
+    else if (hasRangeBm) rangeBtn.textContent = "Continue range (ayah " + (bm.ayah || rf) + ")";
+    else rangeBtn.textContent = "Play range";
   }
 
   // ---------- Tajweed helpers ----------
@@ -361,7 +642,7 @@
     if (name === "about") renderAbout();
   }
   document.querySelectorAll(".tabbar button, .top-about").forEach(function (b) {
-    b.addEventListener("click", function () { stopAudio(); showTab(b.dataset.tab); });
+    b.addEventListener("click", function () { showTab(b.dataset.tab); });
   });
 
   // ---------- selects ----------
@@ -536,7 +817,9 @@
     if (it && it.s === curSurah) { var n = $("ay-" + it.a); if (n) { n.classList.add("playing"); n.scrollIntoView({ block: "center", behavior: "smooth" }); } }
   }
   $("surahSelect").onchange = function () { stopAudio(); curSurah = +$("surahSelect").value; state.current = { surah: curSurah, ayah: 1 }; save(); loadSurahList(); };
-  $("repeatSel").onchange = function () { state.settings.repeat = +$("repeatSel").value; save(); };
+  $("repeatSel").onchange = function () { state.settings.repeat = +$("repeatSel").value; save(); updatePlayButtons(); };
+  $("rangeFrom").onchange = updatePlayButtons;
+  $("rangeTo").onchange = updatePlayButtons;
   $("showEnglish").onchange = function () { document.querySelectorAll(".en-line").forEach(function (n) { n.hidden = !$("showEnglish").checked; }); };
   $("showTajweed").onchange = function () {
     state.settings.tajweed = $("showTajweed").checked; save();
@@ -1841,7 +2124,22 @@
     // Ask for notification permission once, then schedule the coming week of prayers.
     syncNativeAdhan(!state.settings.nativeAskedNotifications);
     if (!state.settings.nativeAskedNotifications) { state.settings.nativeAskedNotifications = true; save(); }
-    document.addEventListener("visibilitychange", function () { if (!document.hidden) syncNativeAdhan(false); });
+    if (NAT && NAT.onNativeAudioChange) {
+      NAT.onNativeAudioChange(applyNativeAudioState, applyNativeAudioState);
+    }
+    syncNativeAudioFromService();
+    document.addEventListener("visibilitychange", function () {
+      if (!document.hidden) {
+        syncNativeAdhan(false);
+        syncNativeAudioFromService();
+      }
+    });
+    var AppPlugin = NAT && NAT.plugin ? NAT.plugin("App") : null;
+    if (AppPlugin && AppPlugin.addListener) {
+      AppPlugin.addListener("appStateChange", function (st) {
+        if (st && st.isActive) syncNativeAudioFromService();
+      });
+    }
     // Refresh the schedule every few hours while the app stays open, so the week ahead stays filled.
     setInterval(function () { syncNativeAdhan(false); }, 6 * 3600 * 1000);
   }

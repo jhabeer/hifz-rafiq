@@ -521,6 +521,152 @@
     return Promise.resolve(SP.stopSpeech()).catch(function () {});
   }
 
+  // ---------- native background Quran recitation (MirqahAudioPlugin + MirqahRecitationService) ----------
+  // Keeps recitation playing with the screen off, auto-advances ayahs and repeats natively,
+  // handles audio focus / calls / Adhan, and resumes from the exact ayah and millisecond position.
+  function canUseNativeAudio() {
+    if (!isNative()) return false;
+    var MA = plugin("MirqahAudio");
+    return !!(MA && MA.playQueue);
+  }
+
+  function buildRecitationQueue(items, opts) {
+    opts = opts || {};
+    var out = [];
+    if (!Array.isArray(items) || !items.length) return out;
+    var reciterName = opts.reciterName || "Mirqah Recitation";
+    var kind = opts.kind || "";
+    var startsWithBism = typeof opts.startsWithBismillah === "function" ? opts.startsWithBismillah : function () { return false; };
+    if (opts.bismillah && startsWithBism(items[0].s, items[0].a) && opts.bismillahUrl) {
+      out.push({
+        url: opts.bismillahUrl,
+        surah: items[0].s,
+        ayah: 0,
+        bismillah: true,
+        title: "Bismillah",
+        subtitle: reciterName,
+        kind: kind
+      });
+    }
+    for (var i = 0; i < items.length; i++) {
+      var it = items[i];
+      var sName = typeof opts.surahNameFor === "function" ? opts.surahNameFor(it.s) : ("Surah " + it.s);
+      var url = it.url || (typeof opts.urlFor === "function" ? opts.urlFor(it) : "");
+      if (!url) continue;
+      out.push({
+        url: url,
+        surah: it.s,
+        ayah: it.a,
+        bismillah: !!it.bismillah,
+        title: it.bismillah ? "Bismillah" : (sName + ", Ayah " + it.a),
+        subtitle: reciterName,
+        kind: it.kind || kind
+      });
+    }
+    return out;
+  }
+
+  function resolveResumeStart(queue, bookmark, opts) {
+    opts = opts || {};
+    var fresh = { resumed: false, startIndex: 0, startRepeat: 1, startPositionMs: 0 };
+    if (!Array.isArray(queue) || !queue.length || !bookmark) return fresh;
+    if (opts.queueId && bookmark.queueId !== opts.queueId) return fresh;
+    if (opts.reciter && bookmark.reciter && bookmark.reciter !== opts.reciter) return fresh;
+
+    var idx = -1;
+    if (typeof bookmark.index === "number" && bookmark.index >= 0 && bookmark.index < queue.length) {
+      var cand = queue[bookmark.index];
+      if (cand.surah === bookmark.surah && cand.ayah === bookmark.ayah && !!cand.bismillah === !!bookmark.bismillah) {
+        idx = bookmark.index;
+      }
+    }
+    if (idx < 0) {
+      for (var i = 0; i < queue.length; i++) {
+        if (queue[i].surah === bookmark.surah && queue[i].ayah === bookmark.ayah && !!queue[i].bismillah === !!bookmark.bismillah) {
+          idx = i;
+          break;
+        }
+      }
+    }
+    if (idx < 0) return fresh;
+
+    var pos = typeof bookmark.positionMs === "number" && bookmark.positionMs > 0 ? Math.floor(bookmark.positionMs) : 0;
+    var maxRep = Math.max(1, opts.repeatEach || 1);
+    var rep = typeof bookmark.repeat === "number" ? Math.max(1, Math.min(maxRep, Math.floor(bookmark.repeat))) : 1;
+    if (idx === 0 && rep === 1 && pos < 800) return fresh;
+    return { resumed: true, startIndex: idx, startRepeat: rep, startPositionMs: pos };
+  }
+
+  function playNativeQueue(opts) {
+    var MA = plugin("MirqahAudio");
+    if (!isNative() || !MA || !MA.playQueue) return Promise.reject(new Error("Native audio unavailable"));
+    return Promise.resolve(MA.playQueue(opts || {}));
+  }
+
+  function pauseNativeAudio() {
+    var MA = plugin("MirqahAudio");
+    if (!isNative() || !MA || !MA.pause) return Promise.resolve();
+    return Promise.resolve(MA.pause()).catch(function () {});
+  }
+
+  function resumeNativeAudio() {
+    var MA = plugin("MirqahAudio");
+    if (!isNative() || !MA || !MA.resume) return Promise.resolve();
+    return Promise.resolve(MA.resume()).catch(function () {});
+  }
+
+  function stopNativeAudio() {
+    var MA = plugin("MirqahAudio");
+    if (!isNative() || !MA || !MA.stop) return Promise.resolve();
+    return Promise.resolve(MA.stop()).catch(function () {});
+  }
+
+  function nextNativeAudio() {
+    var MA = plugin("MirqahAudio");
+    if (!isNative() || !MA || !MA.next) return Promise.resolve();
+    return Promise.resolve(MA.next()).catch(function () {});
+  }
+
+  function prevNativeAudio() {
+    var MA = plugin("MirqahAudio");
+    if (!isNative() || !MA || !MA.previous) return Promise.resolve();
+    return Promise.resolve(MA.previous()).catch(function () {});
+  }
+
+  function setNativeAudioSpeed(speed) {
+    var MA = plugin("MirqahAudio");
+    if (!isNative() || !MA || !MA.setSpeed) return Promise.resolve();
+    return Promise.resolve(MA.setSpeed({ speed: speed })).catch(function () {});
+  }
+
+  function seekNativeAudio(positionMs) {
+    var MA = plugin("MirqahAudio");
+    if (!isNative() || !MA || !MA.seekTo) return Promise.resolve();
+    return Promise.resolve(MA.seekTo({ positionMs: Math.max(0, Math.floor(positionMs || 0)) })).catch(function () {});
+  }
+
+  function getNativeAudioState() {
+    var MA = plugin("MirqahAudio");
+    if (!isNative() || !MA || !MA.getState) return Promise.resolve(null);
+    return Promise.resolve(MA.getState()).catch(function () { return null; });
+  }
+
+  function onNativeAudioChange(onState, onTrack) {
+    var MA = plugin("MirqahAudio");
+    if (!isNative() || !MA || !MA.addListener) return function () {};
+    var handles = [];
+    if (onState) {
+      Promise.resolve(MA.addListener("playbackState", onState)).then(function (h) { if (h) handles.push(h); }, function () {});
+    }
+    if (onTrack) {
+      Promise.resolve(MA.addListener("trackChanged", onTrack)).then(function (h) { if (h) handles.push(h); }, function () {});
+    }
+    return function () {
+      handles.forEach(function (h) { try { h && h.remove && h.remove(); } catch (e) { /* ignore */ } });
+      handles = [];
+    };
+  }
+
   function getStatus() { return lastStatus; }
 
   var api = {
@@ -543,6 +689,19 @@
     canSpeakArabicNatively: canSpeakArabicNatively,
     speakArabic: speakArabicNative,
     stopArabicSpeech: stopArabicSpeech,
+    canUseNativeAudio: canUseNativeAudio,
+    buildRecitationQueue: buildRecitationQueue,
+    resolveResumeStart: resolveResumeStart,
+    playNativeQueue: playNativeQueue,
+    pauseNativeAudio: pauseNativeAudio,
+    resumeNativeAudio: resumeNativeAudio,
+    stopNativeAudio: stopNativeAudio,
+    nextNativeAudio: nextNativeAudio,
+    prevNativeAudio: prevNativeAudio,
+    setNativeAudioSpeed: setNativeAudioSpeed,
+    seekNativeAudio: seekNativeAudio,
+    getNativeAudioState: getNativeAudioState,
+    onNativeAudioChange: onNativeAudioChange,
     getStatus: getStatus,
     mapError: mapError,
     CHANNEL_ID: CHANNEL_ID

@@ -540,7 +540,7 @@ t("v1.1.3: native Android Arabic speech plugin, TTS_SERVICE query, and no browse
   assert.ok(app.includes("translate.googleapis.com/translate_tts"), "online Arabic pronunciation fallback");
   assert.ok(app.includes("Android Settings > Text-to-speech"), "helpful message when no Arabic voice");
   const gradle = fs.readFileSync(path.join(ROOT, "android/app/build.gradle"), "utf8");
-  assert.ok(gradle.includes("versionCode 6") && gradle.includes('versionName "1.1.4"'));
+  assert.ok(gradle.includes("versionCode 7") && gradle.includes('versionName "1.1.5"'));
 });
 
 t("v1.1.3: native bridge speakArabic resolves plugin results and stays inactive on the web", async () => {
@@ -565,6 +565,82 @@ t("v1.1.3: Arabic Tutor tab is colourful for children while keeping generous Ara
   const kids = css.slice(css.indexOf("Arabic Tutor: cheerful colours"));
   const selectors = kids.split("\n").filter((l) => l.trim().startsWith("#") || l.trim().startsWith("."));
   selectors.forEach((l) => assert.ok(l.includes("#tab-arabic"), "colour rule must be scoped to the Arabic tab: " + l));
+});
+
+t("v1.1.5: MirqahRecitationService & MirqahAudioPlugin registered with mediaPlayback foreground service, wake lock, focus auto-resume, and 1.2s verse gap", () => {
+  const man = fs.readFileSync(path.join(ROOT, "android/app/src/main/AndroidManifest.xml"), "utf8");
+  assert.ok(man.includes('android:name=".MirqahRecitationService"'));
+  assert.ok(/MirqahRecitationService[\s\S]*?foregroundServiceType="mediaPlayback"/.test(man));
+  assert.ok(/MirqahRecitationService[\s\S]*?android:exported="false"/.test(man));
+
+  const mainAct = fs.readFileSync(path.join(ROOT, "android/app/src/main/java/com/jabir/mirqah/MainActivity.java"), "utf8");
+  const regIdx = mainAct.indexOf("registerPlugin(MirqahAudioPlugin.class)");
+  const superIdx = mainAct.indexOf("super.onCreate(savedInstanceState)");
+  assert.ok(regIdx > 0 && regIdx < superIdx, "MirqahAudioPlugin must be registered before super.onCreate");
+
+  const svc = fs.readFileSync(path.join(ROOT, "android/app/src/main/java/com/jabir/mirqah/MirqahRecitationService.java"), "utf8");
+  assert.ok(svc.includes("FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK"));
+  assert.ok(svc.includes("PARTIAL_WAKE_LOCK"));
+  assert.ok(svc.includes("AUDIOFOCUS_LOSS_TRANSIENT") && svc.includes("resumeOnFocusGain = true"));
+  assert.ok(svc.includes("AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK") && svc.includes("0.25f"));
+  assert.ok(svc.includes("AUDIOFOCUS_GAIN") && svc.includes("resumeInternal()"));
+  assert.ok(svc.includes("MediaSession") && svc.includes("Notification.MediaStyle"));
+  assert.ok(svc.includes("PlaybackParams"));
+  assert.ok(svc.includes("VERSE_GAP_MS = 1200L"));
+  assert.ok(svc.includes("RECEIVER_NOT_EXPORTED"));
+
+  const plg = fs.readFileSync(path.join(ROOT, "android/app/src/main/java/com/jabir/mirqah/MirqahAudioPlugin.java"), "utf8");
+  assert.ok(plg.includes('@CapacitorPlugin(name = "MirqahAudio")'));
+  for (const m of ["playQueue", "pause", "resume", "stop", "next", "previous", "setSpeed", "seekTo", "getState"]) {
+    assert.ok(plg.includes("public void " + m + "(PluginCall call)"), "missing plugin method " + m);
+  }
+  assert.ok(plg.includes('notifyListeners("playbackState"') && plg.includes('notifyListeners("trackChanged"'));
+
+  const app = fs.readFileSync(path.join(ROOT, "app.js"), "utf8");
+  assert.ok(app.includes("var VERSE_GAP_MS = 1200;"));
+  assert.ok(app.includes("syncNativeAudioFromService"));
+  assert.ok(app.includes("BOOKMARK_KEY"));
+});
+
+t("v1.1.5: buildRecitationQueue and resolveResumeStart handle Bismillah, repeats, and resume-from-exact-position", () => {
+  const N = require("../native.js");
+  assert.strictEqual(N.canUseNativeAudio(), false);
+
+  const items = [{ s: 2, a: 1 }, { s: 2, a: 2 }, { s: 2, a: 3 }];
+  const q = N.buildRecitationQueue(items, {
+    bismillah: true,
+    kind: "surah",
+    reciterName: "Mishary Alafasy",
+    bismillahUrl: "https://example.com/1.mp3",
+    startsWithBismillah: L.startsWithBismillah,
+    surahNameFor: () => "Al-Baqarah",
+    urlFor: (it) => "https://example.com/" + it.s + "_" + it.a + ".mp3"
+  });
+  assert.strictEqual(q.length, 4);
+  assert.strictEqual(q[0].bismillah, true);
+  assert.strictEqual(q[1].title, "Al-Baqarah, Ayah 1");
+  assert.strictEqual(q[3].ayah, 3);
+
+  // Resume from exact ayah, repeat, and millisecond position after interruption
+  const bm = { queueId: "surah:2", surah: 2, ayah: 2, bismillah: false, index: 2, repeat: 2, positionMs: 4350, reciter: "ar.alafasy" };
+  const r1 = N.resolveResumeStart(q, bm, { queueId: "surah:2", reciter: "ar.alafasy", repeatEach: 3 });
+  assert.strictEqual(r1.resumed, true);
+  assert.strictEqual(r1.startIndex, 2);
+  assert.strictEqual(r1.startRepeat, 2);
+  assert.strictEqual(r1.startPositionMs, 4350);
+
+  // Different surah or reciter starts fresh at index 0
+  const r2 = N.resolveResumeStart(q, bm, { queueId: "surah:3", reciter: "ar.alafasy", repeatEach: 3 });
+  assert.strictEqual(r2.resumed, false);
+  assert.strictEqual(r2.startIndex, 0);
+  assert.strictEqual(r2.startPositionMs, 0);
+
+  const r3 = N.resolveResumeStart(q, bm, { queueId: "surah:2", reciter: "ar.husary", repeatEach: 3 });
+  assert.strictEqual(r3.resumed, false);
+
+  // Same ayah at 0.2s (not yet meaningfully started) starts fresh
+  const r4 = N.resolveResumeStart(q, { queueId: "surah:2", surah: 2, ayah: 0, bismillah: true, index: 0, repeat: 1, positionMs: 200, reciter: "ar.alafasy" }, { queueId: "surah:2", reciter: "ar.alafasy", repeatEach: 1 });
+  assert.strictEqual(r4.resumed, false);
 });
 
 console.log("\n" + passed + " tests passed");
