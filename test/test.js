@@ -509,7 +509,7 @@ t("Native Android MirqahCompassPlugin (True North + GPS) is registered and Arabi
   assert.ok(pluginSrc.includes("TYPE_ROTATION_VECTOR"));
   assert.ok(pluginSrc.includes("getCurrentLocation"));
   const css = fs.readFileSync(path.join(ROOT, "style.css"), "utf8");
-  assert.ok(css.includes(".ar-tile .ar-ch{display:block;") && css.includes("line-height:1.9"), "Arabic tile descender spacing");
+  assert.ok(css.includes(".ar-tile .ar-ch{display:block;") && css.includes("line-height:2.1"), "Arabic tile descender spacing");
 });
 
 console.log("\n" + passed + " tests passed");
