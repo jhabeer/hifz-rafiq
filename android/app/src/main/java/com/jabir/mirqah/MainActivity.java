@@ -38,6 +38,7 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(MirqahAdhanPlugin.class);
         registerPlugin(MirqahCompassPlugin.class);
+        registerPlugin(MirqahSpeechPlugin.class);
         super.onCreate(savedInstanceState);
         if (bridge != null && bridge.getWebView() != null) {
             bridge.getWebView().setWebChromeClient(new HifzChromeClient(bridge));

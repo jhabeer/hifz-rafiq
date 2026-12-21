@@ -206,3 +206,98 @@ button.bismillah.playing{border-color:var(--gold);box-shadow:0 0 0 2px rgba(212,
 .qibla-cal-warn{margin-top:8px;padding:9px 11px;border-radius:10px;background:#FFF4E5;border:1px solid var(--gold);color:#7A4B00;font-size:.83rem;line-height:1.35}
 .qibla-actions{margin-top:10px}
 .qibla-actions .btn{flex:1}
+
+/* ---------- Arabic Tutor: cheerful colours for children (this tab only) ----------
+   Every other tab keeps Mirqah's midnight indigo, warm gold and parchment palette.
+   Arabic spacing stays generous (line-height 2.0 to 2.1, tile min-height 112px) so no letter overlaps. */
+#tab-arabic h2{color:#7A3FA8}
+
+/* Mode chips: each mode has its own friendly colour */
+#tab-arabic #arabicModes .chip{background:#fff;border-width:2px}
+#tab-arabic #arabicModes .chip[data-mode="letters"]{border-color:#F2B632;color:#7A5200}
+#tab-arabic #arabicModes .chip[data-mode="vowels"]{border-color:#4FB58A;color:#1C6B4C}
+#tab-arabic #arabicModes .chip[data-mode="joining"]{border-color:#5AA6E0;color:#1D5A8C}
+#tab-arabic #arabicModes .chip[data-mode="quiz"]{border-color:#E27AA6;color:#9A2F62}
+#tab-arabic #arabicModes .chip[data-mode="letters"].active{background:#F6B93B;border-color:#E0A020;color:#3D2A00}
+#tab-arabic #arabicModes .chip[data-mode="vowels"].active{background:#3FB684;border-color:#2E9A6D;color:#fff}
+#tab-arabic #arabicModes .chip[data-mode="joining"].active{background:#3F93D6;border-color:#2E7CBB;color:#fff}
+#tab-arabic #arabicModes .chip[data-mode="quiz"].active{background:#DD5F95;border-color:#C44A80;color:#fff}
+
+/* Letter detail card */
+#tab-arabic #letterDetail{background:linear-gradient(180deg,#FFFFFF,#FFF8EC);border:2px solid #F3D79B}
+#tab-arabic .letter-head strong{color:#7A3FA8;font-size:1.1rem}
+#tab-arabic .letter-ex{background:#EAF5FF;border:1.5px solid #B9DCF7}
+
+/* Alphabet tiles: soft pastel cycle (sunny cream, mint, sky, peach, lavender, rose) */
+#tab-arabic .ar-tile{border-width:2px;box-shadow:0 2px 0 rgba(22,33,62,.06)}
+#tab-arabic .ar-tile .ar-ch{color:#1A2233}
+#tab-arabic .ar-tile .ar-nm{color:#3B4356}
+#tab-arabic .ar-tile:nth-child(6n+1){background:#FFF4CC;border-color:#F2D27A}
+#tab-arabic .ar-tile:nth-child(6n+2){background:#DDF5E8;border-color:#9FD9BC}
+#tab-arabic .ar-tile:nth-child(6n+3){background:#DDEEFC;border-color:#A3CDEF}
+#tab-arabic .ar-tile:nth-child(6n+4){background:#FFE6D6;border-color:#F5BA98}
+#tab-arabic .ar-tile:nth-child(6n+5){background:#ECE3FB;border-color:#C6B2EE}
+#tab-arabic .ar-tile:nth-child(6n+6){background:#FCE1EC;border-color:#F0AEC8}
+#tab-arabic .ar-tile.active,
+#tab-arabic .ar-tile.active:nth-child(n){background:#FFD34D;border-color:#F08A24;box-shadow:0 0 0 3px rgba(240,138,36,.35),0 3px 0 #E07A14;transform:translateY(-1px)}
+#tab-arabic .ar-tile.active .ar-ch{color:#3A2200}
+#tab-arabic .ar-tile.active .ar-nm{color:#5A3500}
+
+/* Four letter forms: one gentle accent per position */
+#tab-arabic .form-box{border-width:2px}
+#tab-arabic .form-box .fb-ar{color:#1A2233}
+#tab-arabic .form-box:nth-child(1){background:#FFF4CC;border-color:#F2D27A}
+#tab-arabic .form-box:nth-child(1) .fb-lbl{color:#7A5200}
+#tab-arabic .form-box:nth-child(2){background:#DDF5E8;border-color:#9FD9BC}
+#tab-arabic .form-box:nth-child(2) .fb-lbl{color:#1C6B4C}
+#tab-arabic .form-box:nth-child(3){background:#DDEEFC;border-color:#A3CDEF}
+#tab-arabic .form-box:nth-child(3) .fb-lbl{color:#1D5A8C}
+#tab-arabic .form-box:nth-child(4){background:#ECE3FB;border-color:#C6B2EE}
+#tab-arabic .form-box:nth-child(4) .fb-lbl{color:#5B3C9E}
+
+/* Hear buttons: bright and friendly */
+#tab-arabic .btn{border-radius:999px}
+#tab-arabic .letter-head .btn{white-space:nowrap;background:#FF9F43;color:#3A2200;border:2px solid #F08A24;font-weight:800;box-shadow:0 2px 0 #E07A14}
+#tab-arabic .btn.ghost{background:#4D96FF;color:#fff;border:2px solid #3478DB;font-weight:800;box-shadow:0 2px 0 #2F6BC4}
+#tab-arabic #quizHearBtn{background:#FF6FAE;border-color:#E2528F;box-shadow:0 2px 0 #CC4680}
+
+/* Vowels */
+#tab-arabic #arViewVowels .card{background:#FFF8EC;border:2px solid #F3D79B}
+#tab-arabic #vowelLetterChips .chip{border-width:2px;border-color:#4FB58A;color:#1C6B4C;background:#fff}
+#tab-arabic #vowelLetterChips .chip.active{background:#3FB684;border-color:#2E9A6D;color:#fff}
+#tab-arabic #vowelList .vowel-row{border-width:2px}
+#tab-arabic #vowelList .vowel-row:nth-child(4n+1){background:#FFF4CC;border-color:#F2D27A}
+#tab-arabic #vowelList .vowel-row:nth-child(4n+2){background:#DDF5E8;border-color:#9FD9BC}
+#tab-arabic #vowelList .vowel-row:nth-child(4n+3){background:#DDEEFC;border-color:#A3CDEF}
+#tab-arabic #vowelList .vowel-row:nth-child(4n+4){background:#FFE6D6;border-color:#F5BA98}
+#tab-arabic .vowel-big{color:#1A2233;background:rgba(255,255,255,.72);border-radius:14px;padding:6px 8px}
+#tab-arabic #vowelList strong{color:#3B2A6B}
+
+/* Join & Read */
+#tab-arabic #joiningList .join-row{border-width:2px}
+#tab-arabic #joiningList .join-row:nth-child(6n+1){background:#FFF4CC;border-color:#F2D27A}
+#tab-arabic #joiningList .join-row:nth-child(6n+2){background:#DDF5E8;border-color:#9FD9BC}
+#tab-arabic #joiningList .join-row:nth-child(6n+3){background:#DDEEFC;border-color:#A3CDEF}
+#tab-arabic #joiningList .join-row:nth-child(6n+4){background:#FFE6D6;border-color:#F5BA98}
+#tab-arabic #joiningList .join-row:nth-child(6n+5){background:#ECE3FB;border-color:#C6B2EE}
+#tab-arabic #joiningList .join-row:nth-child(6n+6){background:#FCE1EC;border-color:#F0AEC8}
+#tab-arabic .join-word{color:#1A2233}
+#tab-arabic .join-parts{color:#3B4356}
+
+/* Quiz */
+#tab-arabic #arViewQuiz .card{background:linear-gradient(180deg,#FFFFFF,#F7F1FF);border:2px solid #D8C8F5}
+#tab-arabic #quizTypeChips .chip{border-width:2px;border-color:#B79BE8;color:#5B3C9E}
+#tab-arabic #quizTypeChips .chip.active{background:#8A63D2;border-color:#744DBE;color:#fff}
+#tab-arabic .stars-pill{background:#FFD34D;color:#5A3500;border:2px solid #F0B429}
+#tab-arabic .quiz-arabic{color:#1A2233;background:#FFF4CC;border:2px dashed #F2C14E;border-radius:18px}
+#tab-arabic .quiz-opt{border-width:2px;border-radius:16px;font-weight:700}
+#tab-arabic .quiz-opt:nth-child(4n+1){background:#FFF4CC;border-color:#F2D27A}
+#tab-arabic .quiz-opt:nth-child(4n+2){background:#DDF5E8;border-color:#9FD9BC}
+#tab-arabic .quiz-opt:nth-child(4n+3){background:#DDEEFC;border-color:#A3CDEF}
+#tab-arabic .quiz-opt:nth-child(4n+4){background:#FCE1EC;border-color:#F0AEC8}
+#tab-arabic .quiz-opt.ok,#tab-arabic .quiz-opt.ok:nth-child(n){background:#CFF3DC;border-color:#1E9E5A;color:#12683A}
+#tab-arabic .quiz-opt.bad,#tab-arabic .quiz-opt.bad:nth-child(n){background:#FFE0DA;border-color:#E0604F;color:#A3301F}
+#tab-arabic #quizFeedback{font-size:1.05rem;font-weight:800}
+#tab-arabic #quizFeedback.quiz-good{color:#157A43}
+#tab-arabic #quizFeedback.quiz-try{color:#B5530B}
+#tab-arabic #quizNextBtn{background:#8A63D2;color:#fff;font-weight:800;box-shadow:0 2px 0 #6E4BB4}

@@ -489,6 +489,38 @@
     return Promise.resolve(MC.getCurrentLocation());
   }
 
+  // ---------- native Arabic text to speech (Arabic Tutor: Hear letter, Hear, Hear sound) ----------
+  // Android WebView has no window.speechSynthesis, so inside the app the Arabic Tutor speaks
+  // through the phone's own text to speech engine via MirqahSpeechPlugin.
+  function canSpeakArabicNatively() {
+    if (!isNative()) return false;
+    var SP = plugin("MirqahSpeech");
+    return !!(SP && SP.speakArabic);
+  }
+
+  // Resolves { spoken: boolean, reason?: string }. Never rejects.
+  function speakArabicNative(text, rate) {
+    var SP = plugin("MirqahSpeech");
+    if (!isNative() || !SP || !SP.speakArabic) return Promise.resolve({ spoken: false, reason: "not_native" });
+    var opts = { text: String(text || "") };
+    if (typeof rate === "number" && rate > 0) opts.rate = rate;
+    try {
+      return Promise.resolve(SP.speakArabic(opts)).then(function (res) {
+        return res || { spoken: false, reason: "empty_result" };
+      }, function (err) {
+        return { spoken: false, reason: "error", message: String((err && (err.message || err.errorMessage)) || err || "") };
+      });
+    } catch (e) {
+      return Promise.resolve({ spoken: false, reason: "error" });
+    }
+  }
+
+  function stopArabicSpeech() {
+    var SP = plugin("MirqahSpeech");
+    if (!isNative() || !SP || !SP.stopSpeech) return Promise.resolve();
+    return Promise.resolve(SP.stopSpeech()).catch(function () {});
+  }
+
   function getStatus() { return lastStatus; }
 
   var api = {
@@ -508,11 +540,15 @@
     stopNativeCompass: stopNativeCompass,
     setNativeCompassLocation: setNativeCompassLocation,
     getNativeLocation: getNativeLocation,
+    canSpeakArabicNatively: canSpeakArabicNatively,
+    speakArabic: speakArabicNative,
+    stopArabicSpeech: stopArabicSpeech,
     getStatus: getStatus,
     mapError: mapError,
     CHANNEL_ID: CHANNEL_ID
   };
   root.HifzNative = api;
+  if (!root.MirqahNative) root.MirqahNative = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 
   // Run as early as possible so app.js sees the speech shim.

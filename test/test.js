@@ -512,4 +512,59 @@ t("Native Android MirqahCompassPlugin (True North + GPS) is registered and Arabi
   assert.ok(css.includes(".ar-tile .ar-ch{display:block;") && css.includes("line-height:2.1"), "Arabic tile descender spacing");
 });
 
+t("v1.1.3: native Android Arabic speech plugin, TTS_SERVICE query, and no browser speech message inside the app", () => {
+  const man = fs.readFileSync(path.join(ROOT, "android/app/src/main/AndroidManifest.xml"), "utf8");
+  assert.ok(/<queries>[\s\S]*android\.intent\.action\.TTS_SERVICE[\s\S]*<\/queries>/.test(man), "TTS_SERVICE must be declared in <queries>");
+  const mainAct = fs.readFileSync(path.join(ROOT, "android/app/src/main/java/com/jabir/mirqah/MainActivity.java"), "utf8");
+  const regIdx = mainAct.indexOf("registerPlugin(MirqahSpeechPlugin.class)");
+  const superIdx = mainAct.indexOf("super.onCreate(savedInstanceState)");
+  assert.ok(regIdx > 0 && regIdx < superIdx, "MirqahSpeechPlugin must be registered before super.onCreate");
+  const sp = fs.readFileSync(path.join(ROOT, "android/app/src/main/java/com/jabir/mirqah/MirqahSpeechPlugin.java"), "utf8");
+  assert.ok(sp.includes('@CapacitorPlugin(name = "MirqahSpeech")'));
+  assert.ok(sp.includes("public void speakArabic(final PluginCall call)"));
+  assert.ok(sp.includes("public void stopSpeech("));
+  assert.ok(sp.includes("handleOnDestroy"));
+  assert.ok(sp.includes("QUEUE_FLUSH"));
+  assert.ok(sp.includes("USAGE_MEDIA") && sp.includes("CONTENT_TYPE_SPEECH"));
+  assert.ok(sp.includes('new Locale("ar", "SA")') && sp.includes('new Locale("ar", "EG")') && sp.includes('new Locale("ar")'));
+  assert.ok(sp.includes("getVoices()"));
+  assert.ok(sp.includes("missing_arabic_voice"));
+  assert.ok(sp.includes("queue.add("), "first speak request is queued until the engine is ready");
+  const nat = fs.readFileSync(path.join(ROOT, "native.js"), "utf8");
+  assert.ok(nat.includes('plugin("MirqahSpeech")'));
+  assert.ok(nat.includes("speakArabic: speakArabicNative"));
+  assert.ok(nat.includes("canSpeakArabicNatively: canSpeakArabicNatively"));
+  const app = fs.readFileSync(path.join(ROOT, "app.js"), "utf8");
+  assert.ok(!app.includes("Speech playback is not available in this browser."), "old browser speech message removed");
+  assert.ok(app.includes("N.speakArabic(text, 0.82)"));
+  assert.ok(app.includes("translate.googleapis.com/translate_tts"), "online Arabic pronunciation fallback");
+  assert.ok(app.includes("Android Settings > Text-to-speech"), "helpful message when no Arabic voice");
+  const gradle = fs.readFileSync(path.join(ROOT, "android/app/build.gradle"), "utf8");
+  assert.ok(gradle.includes("versionCode 5") && gradle.includes('versionName "1.1.3"'));
+});
+
+t("v1.1.3: native bridge speakArabic resolves plugin results and stays inactive on the web", async () => {
+  const N = require("../native.js");
+  assert.strictEqual(typeof N.speakArabic, "function");
+  assert.strictEqual(N.canSpeakArabicNatively(), false);
+  const res = await N.speakArabic("ب", 0.82);
+  assert.strictEqual(res.spoken, false);
+  assert.strictEqual(res.reason, "not_native");
+});
+
+t("v1.1.3: Arabic Tutor tab is colourful for children while keeping generous Arabic spacing", () => {
+  const css = fs.readFileSync(path.join(ROOT, "style.css"), "utf8");
+  for (let i = 1; i <= 6; i++) assert.ok(css.includes("#tab-arabic .ar-tile:nth-child(6n+" + i + ")"), "tile colour " + i);
+  for (let i = 1; i <= 4; i++) assert.ok(css.includes("#tab-arabic .form-box:nth-child(" + i + ")"), "form colour " + i);
+  assert.ok(css.includes("#tab-arabic .ar-tile.active"));
+  assert.ok(css.includes("#tab-arabic .vowel-big"));
+  assert.ok(css.includes("#tab-arabic #joiningList .join-row:nth-child(6n+1)"));
+  assert.ok(css.includes("#tab-arabic .quiz-opt.ok"));
+  assert.ok(css.includes(".ar-tile{background:var(--card);border:1.5px solid var(--line);border-radius:14px;padding:14px 6px 10px;min-height:112px"), "tile min-height kept");
+  assert.ok(css.includes("line-height:2.1;min-height:58px"), "tile letter line height kept");
+  const kids = css.slice(css.indexOf("Arabic Tutor: cheerful colours"));
+  const selectors = kids.split("\n").filter((l) => l.trim().startsWith("#") || l.trim().startsWith("."));
+  selectors.forEach((l) => assert.ok(l.includes("#tab-arabic"), "colour rule must be scoped to the Arabic tab: " + l));
+});
+
 console.log("\n" + passed + " tests passed");

@@ -1486,21 +1486,117 @@
   var arCurQuestion = null;
   var arQuizStreak = 0;
 
-  function speakArabic(text) {
-    if (!("speechSynthesis" in window)) { toast("Speech playback is not available in this browser."); return; }
+  // Arabic pronunciation for the Arabic Tutor (Hear letter, Hear word, vowels, joining, quiz).
+  // Order: native Android text to speech inside the app, then the browser voice on the web,
+  // then an online Arabic pronunciation clip, then a clear helpful message.
+  var arSpeakToken = 0;
+  var arClipAudio = null;
+
+  function arabicOnlineClipUrl(text) {
+    return "https://translate.googleapis.com/translate_tts?client=gtx&ie=UTF-8&tl=ar&q=" + encodeURIComponent(text);
+  }
+
+  function stopArabicClip() {
+    if (arClipAudio) { try { arClipAudio.pause(); } catch (e) { /* ignore */ } arClipAudio = null; }
+  }
+
+  function playArabicClip(text, token) {
+    return new Promise(function (resolve) {
+      if (navigator.onLine === false) { resolve(false); return; }
+      var done = false;
+      function finish(ok) { if (!done) { done = true; resolve(ok); } }
+      try {
+        stopArabicClip();
+        var a = new Audio(arabicOnlineClipUrl(text));
+        arClipAudio = a;
+        a.onplaying = function () { finish(true); };
+        a.onerror = function () { finish(false); };
+        var p = a.play();
+        if (p && p.then) p.then(function () { finish(true); }, function () { finish(false); });
+        setTimeout(function () { finish(!a.paused && !a.error); }, 6000);
+      } catch (e) { finish(false); }
+    }).then(function (ok) { return token === arSpeakToken && ok; });
+  }
+
+  function arabicSpeechProblemMessage(nativeApp, reason) {
+    if (navigator.onLine === false) {
+      return nativeApp
+        ? "No Arabic voice yet. Connect to the internet, or install Arabic in Android Settings > Text-to-speech."
+        : "Could not play pronunciation. Connect to the internet and try again.";
+    }
+    if (nativeApp && reason === "missing_arabic_voice") {
+      return "Could not play pronunciation. Install the Arabic voice in Android Settings > Text-to-speech.";
+    }
+    return "Could not play pronunciation right now. Please try again.";
+  }
+
+  function arabicFallback(text, token, nativeApp, reason) {
+    if (token !== arSpeakToken) return;
+    playArabicClip(text, token).then(function (ok) {
+      if (ok || token !== arSpeakToken) return;
+      toast(arabicSpeechProblemMessage(nativeApp, reason));
+    });
+  }
+
+  function speakArabicWeb(text, token) {
+    if (!("speechSynthesis" in window) || typeof SpeechSynthesisUtterance === "undefined") {
+      arabicFallback(text, token, false, "no_speech_synthesis");
+      return;
+    }
     try {
       window.speechSynthesis.cancel();
       var u = new SpeechSynthesisUtterance(text);
       u.lang = "ar-SA";
       u.rate = 0.85;
       var voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
+      var hasArabic = false;
       for (var i = 0; i < voices.length; i++) {
-        if (/^ar/i.test(voices[i].lang)) { u.voice = voices[i]; break; }
+        if (/^ar/i.test(voices[i].lang)) { u.voice = voices[i]; hasArabic = true; break; }
       }
+      var started = false;
+      u.onstart = function () { started = true; };
+      u.onerror = function (ev) {
+        if (token !== arSpeakToken) return;
+        if (ev && (ev.error === "interrupted" || ev.error === "canceled")) return;
+        arabicFallback(text, token, false, "web_error");
+      };
       window.speechSynthesis.speak(u);
+      // Some browsers accept the request but never speak when no voice exists.
+      setTimeout(function () {
+        if (token !== arSpeakToken || started) return;
+        var busy = window.speechSynthesis.speaking || window.speechSynthesis.pending;
+        if (!busy && !hasArabic) arabicFallback(text, token, false, "web_silent");
+      }, 1500);
     } catch (e) {
-      toast("Could not play pronunciation.");
+      arabicFallback(text, token, false, "web_error");
     }
+  }
+
+  function speakArabic(text) {
+    text = String(text || "");
+    if (!text) return;
+    var token = ++arSpeakToken;
+    stopArabicClip();
+    var N = window.HifzNative || window.MirqahNative;
+    if (N && N.canSpeakArabicNatively && N.canSpeakArabicNatively()) {
+      try { if ("speechSynthesis" in window) window.speechSynthesis.cancel(); } catch (e) { /* ignore */ }
+      N.speakArabic(text, 0.82).then(function (res) {
+        if (token !== arSpeakToken) return;
+        if (res && res.spoken) return;
+        var reason = res && res.reason;
+        if (reason === "stopped") return; // replaced by a newer tap or stopped on purpose
+        arabicFallback(text, token, true, reason);
+      }, function () {
+        arabicFallback(text, token, true, "error");
+      });
+      return;
+    }
+    if (N && N.isNative && N.isNative()) {
+      // Inside the Android app, never fall back to browser speech (WebView has none).
+      arabicFallback(text, token, true, "plugin_unavailable");
+      return;
+    }
+    speakArabicWeb(text, token);
   }
 
   function renderArabic() {
@@ -1611,7 +1707,7 @@
     arCurQuestion = AR.makeQuizQuestion(arQuizType);
     $("quizPrompt").textContent = arCurQuestion.prompt;
     $("quizArabic").textContent = arCurQuestion.arabic;
-    $("quizFeedback").textContent = "";
+    $("quizFeedback").textContent = ""; $("quizFeedback").classList.remove("quiz-good", "quiz-try");
     $("quizNextBtn").hidden = true;
     $("quizScorePill").textContent = (state.arabicStars || 0) + " stars" + (arQuizStreak >= 2 ? " (" + arQuizStreak + " streak)" : "");
 
@@ -1627,14 +1723,14 @@
           state.arabicStars = (state.arabicStars || 0) + 1;
           arQuizStreak++;
           save();
-          $("quizFeedback").textContent = "Correct! Great job.";
+          $("quizFeedback").textContent = "Correct! Great job."; $("quizFeedback").classList.remove("quiz-try"); $("quizFeedback").classList.add("quiz-good");
         } else {
           btn.classList.add("bad");
           arQuizStreak = 0;
           Array.prototype.forEach.call(optsBox.children, function (child, idx) {
             if (arCurQuestion.options[idx].correct) child.classList.add("ok");
           });
-          $("quizFeedback").textContent = "Good try. Look at the green answer above.";
+          $("quizFeedback").textContent = "Good try. Look at the green answer above."; $("quizFeedback").classList.remove("quiz-good"); $("quizFeedback").classList.add("quiz-try");
         }
         $("quizScorePill").textContent = (state.arabicStars || 0) + " stars" + (arQuizStreak >= 2 ? " (" + arQuizStreak + " streak)" : "");
         $("quizNextBtn").hidden = false;
