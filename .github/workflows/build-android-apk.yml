@@ -49,8 +49,6 @@ jobs:
       - name: Check the Android SDK on the runner
         run: |
           echo "ANDROID_HOME=$ANDROID_HOME"
-          ls "$ANDROID_HOME"
-          ls "$ANDROID_HOME/platforms" || true
           ls "$ANDROID_HOME/build-tools" || true
 
       - name: Run the app tests
@@ -65,31 +63,63 @@ jobs:
       - name: Copy the web app into the Android project
         run: npx cap copy android
 
-      - name: Build the debug APK
-        working-directory: android
-        run: chmod +x gradlew && ./gradlew assembleDebug --no-daemon --stacktrace
+      - name: Decode permanent release signing keystore
+        env:
+          MIRQAH_KEYSTORE_BASE64: ${{ secrets.MIRQAH_KEYSTORE_BASE64 }}
+          MIRQAH_KEYSTORE_PASSWORD: ${{ secrets.MIRQAH_KEYSTORE_PASSWORD }}
+          MIRQAH_KEY_ALIAS: ${{ secrets.MIRQAH_KEY_ALIAS }}
+        run: |
+          printf '%s' "$MIRQAH_KEYSTORE_BASE64" | base64 --decode > /tmp/mirqah-release.p12
+          keytool -list -storetype PKCS12 -keystore /tmp/mirqah-release.p12 -storepass "$MIRQAH_KEYSTORE_PASSWORD" -alias "$MIRQAH_KEY_ALIAS"
 
-      - name: Name the APK
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk Mirqah-debug.apk && ls -l Mirqah-debug.apk
+      - name: Build the signed release APK
+        working-directory: android
+        env:
+          MIRQAH_KEYSTORE_PATH: /tmp/mirqah-release.p12
+          MIRQAH_KEYSTORE_PASSWORD: ${{ secrets.MIRQAH_KEYSTORE_PASSWORD }}
+          MIRQAH_KEY_ALIAS: ${{ secrets.MIRQAH_KEY_ALIAS }}
+          MIRQAH_KEY_PASSWORD: ${{ secrets.MIRQAH_KEY_PASSWORD }}
+        run: chmod +x gradlew && ./gradlew assembleRelease --no-daemon --stacktrace
+
+      - name: Name and verify the signed release APK
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk Mirqah.apk
+          ls -lh Mirqah.apk
+          BUILD_TOOLS=$(ls -d "$ANDROID_HOME/build-tools/"* | sort -V | tail -n 1)
+          echo "Using build-tools: $BUILD_TOOLS"
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs Mirqah.apk
+          "$BUILD_TOOLS/aapt2" dump badging Mirqah.apk | head -n 35
+          echo "=== MANIFEST FLAGS CHECK ==="
+          "$BUILD_TOOLS/aapt2" dump xmltree Mirqah.apk --file AndroidManifest.xml | grep -E "debuggable|testOnly|versionCode|versionName|package=" || true
+
+      - name: Clean up temporary keystore
+        if: always()
+        run: rm -f /tmp/mirqah-release.p12
 
       - name: Upload the APK as a build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Mirqah-debug-apk
-          path: Mirqah-debug.apk
+          name: Mirqah-apk
+          path: Mirqah.apk
           retention-days: 90
 
-      - name: Publish the APK to the android-latest release
+      - name: Remove stale debug APK from android-latest release if present
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release delete-asset android-latest Mirqah-debug.apk --yes 2>/dev/null || true
+
+      - name: Publish the signed APK to the android-latest release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-latest
-          name: Mirqah Android app (latest build)
+          name: Mirqah Android app (latest signed build)
           body: |
-            Latest Android build of Mirqah, made automatically from the main branch.
+            Latest signed release build of Mirqah, made automatically from the main branch with our permanent signing certificate.
 
-            Download Mirqah-debug.apk below and open it on your Android phone to install.
+            Download Mirqah.apk below and open it on your Android phone to install or update cleanly.
 
             Commit: ${{ github.sha }}
-          files: Mirqah-debug.apk
+          files: Mirqah.apk
           prerelease: true
           fail_on_unmatched_files: true
