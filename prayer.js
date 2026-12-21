@@ -140,13 +140,46 @@
     return p(h) + ":" + p(m) + ":" + p(s);
   }
 
+
+  var KAABA = { lat: 21.4225, lng: 39.8262 };
+  var CARDINALS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
+
+  function qiblaBearing(lat, lng) {
+    var phi1 = lat * Math.PI / 180;
+    var phi2 = KAABA.lat * Math.PI / 180;
+    var dLam = (KAABA.lng - lng) * Math.PI / 180;
+    var y = Math.sin(dLam);
+    var x = Math.cos(phi1) * Math.tan(phi2) - Math.sin(phi1) * Math.cos(dLam);
+    var deg = Math.atan2(y, x) * 180 / Math.PI;
+    return ((deg % 360) + 360) % 360;
+  }
+
+  function qiblaDistanceKm(lat, lng) {
+    var R = 6371;
+    var dLat = (KAABA.lat - lat) * Math.PI / 180;
+    var dLng = (KAABA.lng - lng) * Math.PI / 180;
+    var a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+      Math.cos(lat * Math.PI / 180) * Math.cos(KAABA.lat * Math.PI / 180) *
+      Math.sin(dLng / 2) * Math.sin(dLng / 2);
+    return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  }
+
+  function cardinalDirection(deg) {
+    var norm = ((deg % 360) + 360) % 360;
+    return CARDINALS[Math.round(norm / 22.5) % 16];
+  }
+
   var api = {
     METHODS: METHODS,
     CITIES: CITIES,
+    KAABA: KAABA,
     calculate: calculate,
     formatTime: formatTime,
     nextPrayer: nextPrayer,
-    formatCountdown: formatCountdown
+    formatCountdown: formatCountdown,
+    qiblaBearing: qiblaBearing,
+    qiblaDistanceKm: qiblaDistanceKm,
+    cardinalDirection: cardinalDirection
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.HifzPrayer = api;

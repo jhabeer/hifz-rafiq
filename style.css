@@ -174,3 +174,21 @@ input[type=checkbox]{width:22px;height:22px;accent-color:var(--g7)}
 /* Bismillah banner, tappable to hear it */
 button.bismillah{display:block;width:100%;background:var(--gold-soft);border:1px solid var(--line);border-radius:14px;padding:8px 12px;color:var(--indigo);cursor:pointer;font-family:"Amiri Quran","Scheherazade New",serif}
 button.bismillah.playing{border-color:var(--gold);box-shadow:0 0 0 2px rgba(212,162,76,.4)}
+
+
+/* Qibla Compass */
+.qibla-card{background:linear-gradient(180deg,#FFFFFF,var(--parchment));border:1.5px solid var(--line);transition:border-color .25s ease,box-shadow .25s ease}
+.qibla-card.aligned{border-color:var(--ok);box-shadow:0 0 0 3px rgba(30,127,79,.16)}
+.qibla-card.aligned .qibla-outer-ring{stroke:var(--ok)}
+.qibla-card.aligned .qibla-badge{background:rgba(30,127,79,.12);color:var(--ok);border-color:var(--ok)}
+.qibla-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px}
+.qibla-head h3{margin:0}
+.qibla-badge{font-size:.78rem;font-weight:700;padding:4px 10px;border-radius:999px;background:var(--gold-soft);color:var(--indigo);border:1px solid var(--gold)}
+.qibla-dial-wrap{display:flex;justify-content:center;align-items:center;padding:6px 0 10px}
+.qibla-dial{width:220px;height:220px;max-width:100%;display:block;filter:drop-shadow(0 6px 14px rgba(16,24,48,.18))}
+#qiblaRose{transition:transform .14s linear}
+.qibla-stats{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:4px}
+.qibla-stat{background:var(--parchment);border:1px solid var(--line);border-radius:12px;padding:10px 12px;text-align:center}
+.qibla-val{font-size:1.12rem;font-weight:800;color:var(--indigo);margin-top:2px;font-variant-numeric:tabular-nums}
+.qibla-note{font-size:.82rem;text-align:center;margin-top:10px}
+#qiblaEnableBtn{width:100%;margin-top:10px}

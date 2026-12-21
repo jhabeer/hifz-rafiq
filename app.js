@@ -34,6 +34,8 @@
         prayerMethod: "MWL",
         prayerAsr: "standard",
         adhan: true,
+        adhanVoice: "adhan_makkah",
+        fajrAdhan: true,
         notifications: false,
         reciter: "ar.alafasy"
       },
@@ -354,7 +356,7 @@
     if (name === "memorise") renderMemorise();
     if (name === "recite") renderRecite();
     if (name === "revise") renderRevise();
-    if (name === "prayer") renderPrayer();
+    if (name === "prayer") renderPrayer(); else stopQiblaCompass();
     if (name === "arabic") renderArabic();
     if (name === "about") renderAbout();
   }
@@ -956,16 +958,28 @@
     bad.onclick = function () { answer(false); };
   }
 
-  // ---------- PRAYER TIMES & ADHAN ----------
+  // ---------- PRAYER TIMES, ADHAN & QIBLA ----------
   var prayerTimer = null;
   var adhanAudio = new Audio();
-  var ADHAN_LOCAL = "assets/adhan.mp3";
+  var ADHAN_FILES = {
+    adhan_makkah: "assets/adhan_makkah.mp3",
+    adhan_madinah: "assets/adhan_madinah.mp3",
+    adhan_mishary: "assets/adhan_mishary.mp3",
+    adhan_fajr: "assets/adhan_fajr.mp3"
+  };
+  var ADHAN_LOCAL = ADHAN_FILES.adhan_makkah;
   adhanAudio.preload = "auto";
-  adhanAudio.src = ADHAN_LOCAL;
+  adhanAudio.src = ADHAN_FILES[state.settings.adhanVoice] || ADHAN_LOCAL;
   try { adhanAudio.load(); } catch (e) { /* ignore */ }
   var adhanUsingRemote = false;
   var adhanCtx = null;
   var playedAdhanKey = "";
+
+  function selectedAdhanSound(prayerKey) {
+    if (prayerKey === "fajr" && state.settings.fajrAdhan !== false) return "adhan_fajr";
+    var v = state.settings.adhanVoice;
+    return ADHAN_FILES[v] ? v : "adhan_makkah";
+  }
 
   function getActiveLocation() {
     if (state.settings.prayerGeo && typeof state.settings.prayerGeo.lat === "number") {
@@ -1007,13 +1021,14 @@
     }
   }
 
-  function playAdhan() {
+  function playAdhan(prayerKey) {
     stopAudio();
     stopAdhan();
     $("stopAdhanBtn").hidden = false;
-    // The Adhan is bundled in the app and preloaded, so it starts straight away.
-    var want = adhanUsingRemote ? ADHAN_URL : ADHAN_LOCAL;
-    if (!adhanAudio.src || adhanAudio.src.indexOf(want) < 0) adhanAudio.src = want;
+    var soundId = selectedAdhanSound(typeof prayerKey === "string" ? prayerKey : "");
+    var localFile = ADHAN_FILES[soundId] || ADHAN_LOCAL;
+    adhanUsingRemote = false;
+    if (!adhanAudio.src || adhanAudio.src.indexOf(localFile) < 0) adhanAudio.src = localFile;
     try { adhanAudio.currentTime = 0; } catch (e) { /* ignore */ }
     var p = adhanAudio.play();
     adhanAudio.onended = function () { $("stopAdhanBtn").hidden = true; };
@@ -1039,8 +1054,124 @@
   function stopAdhan() {
     try { adhanAudio.pause(); adhanAudio.currentTime = 0; } catch (e) { /* ignore */ }
     if (adhanCtx) { try { adhanCtx.close(); } catch (e) { /* ignore */ } adhanCtx = null; }
+    if (isNativeApp() && window.HifzNative && window.HifzNative.stopAdhanNow) {
+      window.HifzNative.stopAdhanNow();
+    }
     $("stopAdhanBtn").hidden = true;
   }
+
+  // ---------- QIBLA COMPASS ----------
+  var qiblaListening = false;
+  var qiblaHeading = null;
+  var qiblaSmoothRot = 0;
+  var qiblaCurrentBearing = 65;
+  var qiblaFallbackTimer = null;
+
+  function updateQiblaUI() {
+    var loc = getActiveLocation();
+    var deg = PR.qiblaBearing(loc.lat, loc.lng);
+    var dist = PR.qiblaDistanceKm(loc.lat, loc.lng);
+    var card = PR.cardinalDirection(deg);
+    qiblaCurrentBearing = deg;
+
+    var angleEl = $("qiblaAngle");
+    var distEl = $("qiblaDistance");
+    var arrowEl = $("qiblaArrow");
+    if (angleEl) angleEl.textContent = Math.round(deg) + "° " + card;
+    if (distEl) distEl.textContent = Math.round(dist).toLocaleString() + " km";
+    if (arrowEl) arrowEl.setAttribute("transform", "rotate(" + deg.toFixed(1) + " 110 110)");
+    applyQiblaHeading(qiblaHeading);
+  }
+
+  function applyQiblaHeading(heading) {
+    var rose = $("qiblaRose");
+    var card = $("qiblaCard");
+    var badge = $("qiblaStatus");
+    if (!rose || !card || !badge) return;
+    if (typeof heading !== "number" || isNaN(heading)) {
+      rose.setAttribute("transform", "rotate(0 110 110)");
+      card.classList.remove("aligned");
+      return;
+    }
+    var target = -heading;
+    var delta = ((target - qiblaSmoothRot + 540) % 360) - 180;
+    qiblaSmoothRot += delta;
+    rose.setAttribute("transform", "rotate(" + qiblaSmoothRot.toFixed(1) + " 110 110)");
+
+    var diff = Math.abs(((qiblaCurrentBearing - heading + 540) % 360) - 180);
+    if (diff <= 5) {
+      card.classList.add("aligned");
+      badge.textContent = "Aligned with Qibla";
+    } else {
+      card.classList.remove("aligned");
+      badge.textContent = "Live compass";
+    }
+  }
+
+  function onDeviceOrientation(e) {
+    var heading = null;
+    if (typeof e.webkitCompassHeading === "number" && !isNaN(e.webkitCompassHeading)) {
+      heading = e.webkitCompassHeading;
+    } else if (typeof e.alpha === "number" && !isNaN(e.alpha)) {
+      heading = (360 - e.alpha) % 360;
+    }
+    if (heading === null) return;
+    clearTimeout(qiblaFallbackTimer);
+    qiblaHeading = ((heading % 360) + 360) % 360;
+    applyQiblaHeading(qiblaHeading);
+  }
+
+  function startQiblaCompass() {
+    if (qiblaListening) return;
+    var btn = $("qiblaEnableBtn");
+    var badge = $("qiblaStatus");
+    if (typeof window.DeviceOrientationEvent === "undefined") {
+      if (badge) badge.textContent = "Static bearing";
+      if (btn) btn.hidden = true;
+      return;
+    }
+    if (typeof window.DeviceOrientationEvent.requestPermission === "function") {
+      if (btn) btn.hidden = false;
+      if (badge) badge.textContent = "Tap to enable";
+      return;
+    }
+    if (btn) btn.hidden = true;
+    qiblaListening = true;
+    window.addEventListener("deviceorientationabsolute", onDeviceOrientation, true);
+    window.addEventListener("deviceorientation", onDeviceOrientation, true);
+    clearTimeout(qiblaFallbackTimer);
+    qiblaFallbackTimer = setTimeout(function () {
+      if (qiblaHeading === null && badge) badge.textContent = "Static bearing";
+    }, 1800);
+  }
+
+  function stopQiblaCompass() {
+    clearTimeout(qiblaFallbackTimer);
+    if (!qiblaListening) return;
+    qiblaListening = false;
+    window.removeEventListener("deviceorientationabsolute", onDeviceOrientation, true);
+    window.removeEventListener("deviceorientation", onDeviceOrientation, true);
+  }
+
+  $("qiblaEnableBtn").onclick = function () {
+    if (typeof window.DeviceOrientationEvent !== "undefined" && typeof window.DeviceOrientationEvent.requestPermission === "function") {
+      window.DeviceOrientationEvent.requestPermission().then(function (res) {
+        if (res === "granted") {
+          $("qiblaEnableBtn").hidden = true;
+          qiblaListening = true;
+          window.addEventListener("deviceorientationabsolute", onDeviceOrientation, true);
+          window.addEventListener("deviceorientation", onDeviceOrientation, true);
+          toast("Live Qibla compass enabled.");
+        } else {
+          toast("Compass permission was not granted.");
+        }
+      }).catch(function () {
+        toast("Could not enable compass sensor.");
+      });
+    } else {
+      startQiblaCompass();
+    }
+  };
 
   function sendPrayerNotification(title, body) {
     if (!("Notification" in window) || Notification.permission !== "granted") return;
@@ -1092,13 +1223,15 @@
       list.appendChild(row);
     });
 
+    updateQiblaUI();
+
     // Check if a prayer time just started (within 5 seconds)
     if (nxt.secondsLeft <= 2 && !nxt.tomorrow) {
       var triggerKey = today() + ":" + nxt.key;
       if (playedAdhanKey !== triggerKey) {
         playedAdhanKey = triggerKey;
-        if (state.settings.adhan) playAdhan();
-        if (state.settings.notifications) sendPrayerNotification("Time for " + nxt.label, "It is time for " + nxt.label + " prayer (" + PR.formatTime(nxt.hours) + ").");
+        if (state.settings.adhan && !isNativeApp()) playAdhan(nxt.key);
+        if (state.settings.notifications && !isNativeApp()) sendPrayerNotification("Time for " + nxt.label, "It is time for " + nxt.label + " prayer (" + PR.formatTime(nxt.hours) + ").");
       }
     }
   }
@@ -1109,8 +1242,11 @@
     $("prayerMethod").value = state.settings.prayerMethod || "MWL";
     $("prayerAsr").value = state.settings.prayerAsr || "standard";
     $("adhanToggle").checked = !!state.settings.adhan;
+    $("adhanVoice").value = ADHAN_FILES[state.settings.adhanVoice] ? state.settings.adhanVoice : "adhan_makkah";
+    $("fajrAdhanToggle").checked = state.settings.fajrAdhan !== false;
     $("notifToggle").checked = !!state.settings.notifications;
     updatePrayerUI();
+    startQiblaCompass();
     if (!prayerTimer) prayerTimer = setInterval(function () { if (!$("tab-prayer").hidden) updatePrayerUI(); }, 1000);
   }
 
@@ -1128,14 +1264,39 @@
       var lat = Math.round(pos.coords.latitude * 10000) / 10000;
       var lng = Math.round(pos.coords.longitude * 10000) / 10000;
       state.settings.prayerGeo = { name: "Your location (" + lat + ", " + lng + ")", lat: lat, lng: lng };
-      save(); updatePrayerUI(); syncNativeAdhan(false); toast("Prayer times updated for your location.");
+      save(); updatePrayerUI(); syncNativeAdhan(false); toast("Prayer times and Qibla updated for your location.");
     }, function () {
       toast("Could not get location. Please choose a city from the list.");
     }, { timeout: 10000 });
   };
   $("adhanToggle").onchange = function () { state.settings.adhan = $("adhanToggle").checked; save(); syncNativeAdhan(true); };
-  $("testAdhanBtn").onclick = playAdhan;
+  $("adhanVoice").onchange = function () {
+    state.settings.adhanVoice = $("adhanVoice").value;
+    adhanAudio.src = ADHAN_FILES[state.settings.adhanVoice] || ADHAN_LOCAL;
+    try { adhanAudio.load(); } catch (e) { /* ignore */ }
+    save();
+    syncNativeAdhan(false);
+  };
+  $("fajrAdhanToggle").onchange = function () {
+    state.settings.fajrAdhan = $("fajrAdhanToggle").checked;
+    save();
+    syncNativeAdhan(false);
+  };
+  $("testAdhanBtn").onclick = function () { playAdhan(); };
   $("stopAdhanBtn").onclick = stopAdhan;
+  $("testBgAdhanBtn").onclick = function () {
+    if (isNativeApp() && window.HifzNative && window.HifzNative.scheduleTestAdhan) {
+      var voice = selectedAdhanSound();
+      window.HifzNative.scheduleTestAdhan(5000, voice, "Mirqah Adhan Test").then(function (ok) {
+        if (ok) {
+          $("stopAdhanBtn").hidden = false;
+          toast("Full Adhan will start in 5 seconds. You can lock your phone now.");
+        } else {
+          toast("Please allow notifications for Mirqah in your phone settings.");
+        }
+      }, function () { toast("Could not schedule background Adhan test."); });
+    }
+  };
   $("notifToggle").onchange = function () {
     var want = $("notifToggle").checked;
     if (!want) { state.settings.notifications = false; save(); syncNativeAdhan(false); return; }
@@ -1446,7 +1607,9 @@
     if (!isNativeApp()) return;
     document.body.classList.add("native-app");
     var notice = $("adhanNotice");
-    if (notice) notice.textContent = "In the Android app, the Adhan alert plays at each prayer time even when the app is closed or the screen is locked. Keep Adhan turned on above.";
+    if (notice) notice.textContent = "In the Android app, the full Adhan plays to the end even when the app is closed or the screen is locked, with a Stop Adhan button on your lock screen.";
+    var bgBtn = $("testBgAdhanBtn");
+    if (bgBtn) bgBtn.hidden = false;
     // Ask for notification permission once, then schedule the coming week of prayers.
     syncNativeAdhan(!state.settings.nativeAskedNotifications);
     if (!state.settings.nativeAskedNotifications) { state.settings.nativeAskedNotifications = true; save(); }

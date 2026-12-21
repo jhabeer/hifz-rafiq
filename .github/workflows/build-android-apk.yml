@@ -9,6 +9,7 @@ on:
       - "*.js"
       - "*.webmanifest"
       - "icons/**"
+      - "assets/**"
       - "scripts/**"
       - "android/**"
       - "supabase/**"

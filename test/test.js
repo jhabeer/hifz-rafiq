@@ -311,15 +311,23 @@ t("index.html loads config, native bridge and backend, and the service worker ca
   ["config.js", "native.js", "backend.js"].forEach((f) => assert.ok(sw.includes('"' + f + '"'), f));
 });
 
-t("Android project has the Adhan sound, permissions and app id", () => {
+t("Android project has full Adhan sounds, foreground service, receivers, permissions and app id", () => {
   const man = fs.readFileSync(path.join(ROOT, "android/app/src/main/AndroidManifest.xml"), "utf8");
-  ["INTERNET", "RECORD_AUDIO", "MODIFY_AUDIO_SETTINGS", "ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION", "POST_NOTIFICATIONS", "SCHEDULE_EXACT_ALARM", "RECEIVE_BOOT_COMPLETED", "VIBRATE", "WAKE_LOCK"].forEach((p) => assert.ok(man.includes("android.permission." + p), p));
-  const mp3 = fs.readFileSync(path.join(ROOT, "android/app/src/main/res/raw/adhan.mp3"));
-  const isId3 = mp3.slice(0, 3).toString() === "ID3";
-  const isFrame = mp3[0] === 0xff && (mp3[1] & 0xe0) === 0xe0;
-  assert.ok(isId3 || isFrame, "notification sound is an MP3");
-  assert.ok(mp3.length > 50000 && mp3.length <= 500000);
-  assert.ok(!fs.existsSync(path.join(ROOT, "android/app/src/main/res/raw/adhan.wav")), "only one adhan resource");
+  ["INTERNET", "RECORD_AUDIO", "MODIFY_AUDIO_SETTINGS", "ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION", "POST_NOTIFICATIONS", "SCHEDULE_EXACT_ALARM", "RECEIVE_BOOT_COMPLETED", "VIBRATE", "WAKE_LOCK", "FOREGROUND_SERVICE", "FOREGROUND_SERVICE_MEDIA_PLAYBACK"].forEach((p) => assert.ok(man.includes("android.permission." + p), p));
+  assert.ok(man.includes('android:name=".AdhanService"') && man.includes('android:foregroundServiceType="mediaPlayback"'));
+  [".AdhanAlarmReceiver", ".AdhanStopReceiver", ".AdhanBootReceiver"].forEach((r) => assert.ok(man.includes('android:name="' + r + '"'), r));
+  const mainAct = fs.readFileSync(path.join(ROOT, "android/app/src/main/java/com/jabir/mirqah/MainActivity.java"), "utf8");
+  const regIdx = mainAct.indexOf("registerPlugin(MirqahAdhanPlugin.class)");
+  const superIdx = mainAct.indexOf("super.onCreate(savedInstanceState)");
+  assert.ok(regIdx > 0 && regIdx < superIdx, "MirqahAdhanPlugin must be registered before super.onCreate");
+  ["adhan_makkah.mp3", "adhan_madinah.mp3", "adhan_mishary.mp3", "adhan_fajr.mp3"].forEach((f) => {
+    const mp3 = fs.readFileSync(path.join(ROOT, "android/app/src/main/res/raw", f));
+    const isId3 = mp3.slice(0, 3).toString() === "ID3";
+    const isFrame = mp3[0] === 0xff && (mp3[1] & 0xe0) === 0xe0;
+    assert.ok(isId3 || isFrame, f + " is a valid MP3");
+    assert.ok(mp3.length > 700000 && mp3.length < 2000000, f + " is full length (" + mp3.length + " bytes)");
+  });
+  assert.ok(!fs.existsSync(path.join(ROOT, "android/app/src/main/res/raw/adhan.mp3")), "old 24s adhan.mp3 removed");
   const cap = JSON.parse(fs.readFileSync(path.join(ROOT, "capacitor.config.json"), "utf8"));
   assert.strictEqual(cap.appId, "com.jabir.mirqah");
   assert.strictEqual(cap.webDir, "www");
@@ -378,14 +386,15 @@ t("reciter audio URLs use global ayah numbers or surah ayah file names", () => {
   assert.strictEqual(L.audioUrl("not-a-reciter", 1, 1, starts), "https://cdn.islamic.network/quran/audio/128/ar.alafasy/1.mp3");
 });
 
-t("Adhan is bundled locally, preloaded, and cached for offline instant playback", () => {
-  const mp3 = fs.readFileSync(path.join(ROOT, "assets/adhan.mp3"));
-  assert.ok(mp3.length > 250000 && mp3.length < 900000);
-  const app = fs.readFileSync(path.join(ROOT, "app.js"), "utf8");
-  assert.ok(app.includes('var ADHAN_LOCAL = "assets/adhan.mp3"'));
-  assert.ok(app.includes("adhanAudio.preload = \"auto\""));
+t("All four full-length Adhan voices are bundled locally, preloaded, and cached offline", () => {
   const sw = fs.readFileSync(path.join(ROOT, "sw.js"), "utf8");
-  assert.ok(sw.includes('"assets/adhan.mp3"'));
+  ["adhan_makkah.mp3", "adhan_madinah.mp3", "adhan_mishary.mp3", "adhan_fajr.mp3"].forEach((f) => {
+    const mp3 = fs.readFileSync(path.join(ROOT, "assets", f));
+    assert.ok(mp3.length > 700000 && mp3.length < 2000000, f + " size " + mp3.length);
+    assert.ok(sw.includes('"assets/' + f + '"'), "sw caches " + f);
+  });
+  const app = fs.readFileSync(path.join(ROOT, "app.js"), "utf8");
+  assert.ok(app.includes("adhanAudio.preload = \"auto\""));
   assert.ok(fs.readFileSync(path.join(ROOT, "scripts/prepare-www.mjs"), "utf8").includes('"assets"'));
 });
 
@@ -412,6 +421,60 @@ t("Android app uses native notifications for the prayer notification toggle and 
   assert.ok(nat.includes("sendTestNotification: sendTestNotification"));
   assert.ok(nat.includes("requestNotificationPermission: requestNotificationPermission"));
   assert.ok(nat.includes("Test notification working! Prayer alerts are active on this phone."));
+});
+
+
+t("Qibla bearing, distance and cardinal direction match known cities", () => {
+  const cases = [
+    { name: "Abuja", lat: 9.0765, lng: 7.3986, deg: 65, card: "ENE", km: 3729 },
+    { name: "London", lat: 51.5074, lng: -0.1278, deg: 119, card: "ESE", km: 4793 },
+    { name: "New York", lat: 40.7128, lng: -74.006, deg: 58, card: "ENE", km: 10305 },
+    { name: "Jakarta", lat: -6.2088, lng: 106.8456, deg: 295, card: "WNW", km: 7914 }
+  ];
+  cases.forEach((c) => {
+    const b = PR.qiblaBearing(c.lat, c.lng);
+    const d = PR.qiblaDistanceKm(c.lat, c.lng);
+    const card = PR.cardinalDirection(b);
+    assert.ok(Math.abs(b - c.deg) <= 1.2, c.name + " bearing " + b.toFixed(2) + " expected ~" + c.deg);
+    assert.strictEqual(card, c.card, c.name + " cardinal " + card);
+    assert.ok(Math.abs(d - c.km) <= 60, c.name + " distance " + d.toFixed(0) + " expected ~" + c.km);
+  });
+});
+
+t("Muezzin voice and dedicated Fajr Adhan sound selection in buildPrayerAlerts", () => {
+  const now = new Date(2026, 11, 21, 0, 1, 0);
+  const timesForDay = () => ({ fajr: 5.4, dhuhr: 12.5, asr: 15.8, maghrib: 18.2, isha: 19.4 });
+
+  const withFajr = NAT.buildPrayerAlerts({
+    now,
+    days: 1,
+    timesForDay,
+    settings: { adhanVoice: "adhan_madinah", fajrAdhan: true }
+  });
+  assert.strictEqual(withFajr.length, 5);
+  assert.strictEqual(withFajr.find((a) => a.key === "fajr").sound, "adhan_fajr");
+  assert.strictEqual(withFajr.find((a) => a.key === "dhuhr").sound, "adhan_madinah");
+  assert.strictEqual(withFajr.find((a) => a.key === "isha").sound, "adhan_madinah");
+
+  const withoutFajr = NAT.buildPrayerAlerts({
+    now,
+    days: 1,
+    timesForDay,
+    settings: { adhanVoice: "adhan_mishary", fajrAdhan: false }
+  });
+  assert.strictEqual(withoutFajr.find((a) => a.key === "fajr").sound, "adhan_mishary");
+  assert.strictEqual(withoutFajr.find((a) => a.key === "maghrib").sound, "adhan_mishary");
+});
+
+t("Prayer tab includes Qibla Compass UI and Muezzin + Fajr Adhan controls", () => {
+  const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
+  ["qiblaCard", "qiblaDial", "qiblaRose", "qiblaArrow", "qiblaAngle", "qiblaDistance", "qiblaEnableBtn", "adhanVoice", "fajrAdhanToggle", "testBgAdhanBtn"].forEach((id) => {
+    assert.ok(html.includes('id="' + id + '"'), "missing #" + id);
+  });
+  const nat = fs.readFileSync(path.join(ROOT, "native.js"), "utf8");
+  assert.ok(nat.includes('plugin("MirqahAdhan")'));
+  assert.ok(nat.includes("scheduleTestAdhan"));
+  assert.ok(nat.includes("stopAdhanNow"));
 });
 
 console.log("\n" + passed + " tests passed");

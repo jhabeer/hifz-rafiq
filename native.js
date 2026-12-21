@@ -7,7 +7,7 @@
 (function (root) {
   "use strict";
 
-  var CHANNEL_ID = "mirqah_adhan_v2";
+  var CHANNEL_ID = "mirqah_reminder_v1";
   var ID_BASE = 41000; // notification ids 41000 to 41069 belong to prayer alerts
   var DAYS_AHEAD = 7;
   var PRAYERS = [
@@ -24,6 +24,14 @@
     try { return !!(c && typeof c.isNativePlatform === "function" && c.isNativePlatform()); } catch (e) { return false; }
   }
   function plugin(name) { var c = cap(); return (c && c.Plugins && c.Plugins[name]) || null; }
+
+  var VALID_VOICES = { adhan_makkah: true, adhan_madinah: true, adhan_mishary: true };
+
+  function soundForPrayer(prayerKey, settings) {
+    settings = settings || {};
+    if (prayerKey === "fajr" && settings.fajrAdhan !== false) return "adhan_fajr";
+    return VALID_VOICES[settings.adhanVoice] ? settings.adhanVoice : "adhan_makkah";
+  }
 
   // ---------- pure helper: list of upcoming prayer alerts (also used by the tests) ----------
   // opts: { now: Date, days: n, timesForDay: function (date) { return { fajr: hours, ... } }, deviceOffsetFor: optional }
@@ -48,7 +56,8 @@
           key: PRAYERS[p].key,
           label: PRAYERS[p].label,
           at: at,
-          timeText: opts.formatTime ? opts.formatTime(h) : ""
+          timeText: opts.formatTime ? opts.formatTime(h) : "",
+          sound: soundForPrayer(PRAYERS[p].key, opts.settings)
         });
       }
     }
@@ -230,18 +239,17 @@
     return true;
   }
 
-  // ---------- Adhan notifications ----------
+  // ---------- Full Background Adhan + Reminder notifications ----------
   var channelReady = false;
-  var lastStatus = { scheduled: 0, next: null, permission: "unknown", exact: "unknown" };
+  var lastStatus = { scheduled: 0, next: null, permission: "unknown", exact: "unknown", mode: "none" };
 
-  function ensureChannel(LN) {
+  function ensureReminderChannel(LN) {
     if (channelReady) return Promise.resolve();
     return Promise.resolve(LN.createChannel({
       id: CHANNEL_ID,
-      name: "Mirqah Adhan",
-      description: "Plays the Adhan chime when a prayer time begins.",
-      sound: "adhan.mp3",
-      importance: 5,
+      name: "Mirqah Prayer Reminders",
+      description: "Silent or standard reminders when a prayer time begins.",
+      importance: 4,
       visibility: 1,
       vibration: true,
       lights: true,
@@ -250,6 +258,7 @@
   }
 
   function ensurePermission(LN, ask) {
+    if (!LN) return Promise.resolve("unknown");
     return Promise.resolve(LN.checkPermissions()).then(function (p) {
       if (p && p.display === "granted") return "granted";
       if (!ask) return (p && p.display) || "prompt";
@@ -258,46 +267,87 @@
   }
 
   function cancelPrayerAlerts(LN) {
-    return Promise.resolve(LN.getPending()).then(function (res) {
-      var list = (res && res.notifications) || [];
-      var mine = list.filter(function (n) { return n.id >= ID_BASE && n.id < ID_BASE + 100; }).map(function (n) { return { id: n.id }; });
-      if (!mine.length) return null;
-      return LN.cancel({ notifications: mine });
-    }).catch(function () { return null; });
+    var tasks = [];
+    var MA = plugin("MirqahAdhan");
+    if (MA && MA.cancelAll) {
+      tasks.push(Promise.resolve(MA.cancelAll()).catch(function () { return null; }));
+    }
+    if (LN && LN.getPending) {
+      tasks.push(Promise.resolve(LN.getPending()).then(function (res) {
+        var list = (res && res.notifications) || [];
+        var mine = list.filter(function (n) { return n.id >= ID_BASE && n.id < ID_BASE + 100; }).map(function (n) { return { id: n.id }; });
+        if (!mine.length) return null;
+        return LN.cancel({ notifications: mine });
+      }).catch(function () { return null; }));
+    }
+    return Promise.all(tasks);
   }
 
   // settings: the app settings object. getLocation: function returning the active location.
   function syncPrayerAlerts(settings, getLocation, options) {
     if (!isNative()) return Promise.resolve(null);
     var LN = plugin("LocalNotifications");
+    var MA = plugin("MirqahAdhan");
     var PR = root.HifzPrayer;
-    if (!LN || !PR || !settings) return Promise.resolve(null);
+    if ((!LN && !MA) || !PR || !settings) return Promise.resolve(null);
     options = options || {};
-    var wantAdhan = !!settings.adhan || !!settings.notifications;
+    var wantAdhan = !!settings.adhan;
+    var wantReminders = !!settings.notifications;
     return cancelPrayerAlerts(LN).then(function () {
-      if (!wantAdhan) { lastStatus = { scheduled: 0, next: null, permission: lastStatus.permission, exact: lastStatus.exact, off: true }; return lastStatus; }
+      if (!wantAdhan && !wantReminders) {
+        lastStatus = { scheduled: 0, next: null, permission: lastStatus.permission, exact: lastStatus.exact, off: true, mode: "off" };
+        return lastStatus;
+      }
       return ensurePermission(LN, !!options.ask).then(function (perm) {
         lastStatus.permission = perm;
-        if (perm !== "granted") { lastStatus.scheduled = 0; lastStatus.next = null; return lastStatus; }
-        return ensureChannel(LN).then(function () {
-          var loc = getLocation();
-          var now = new Date();
-          var deviceTz = -now.getTimezoneOffset() / 60;
-          var locTz = (typeof loc.tz === "number") ? loc.tz : deviceTz;
-          var alerts = buildPrayerAlerts({
-            now: now,
-            days: DAYS_AHEAD,
-            shiftHours: deviceTz - locTz,
-            formatTime: PR.formatTime,
-            timesForDay: function (day) {
-              return PR.calculate(day, loc.lat, loc.lng, locTz, settings.prayerMethod || "MWL", settings.prayerAsr || "standard");
-            }
+        if (perm !== "granted") {
+          lastStatus.scheduled = 0; lastStatus.next = null;
+          return lastStatus;
+        }
+        var loc = getLocation();
+        var now = new Date();
+        var deviceTz = -now.getTimezoneOffset() / 60;
+        var locTz = (typeof loc.tz === "number") ? loc.tz : deviceTz;
+        var alerts = buildPrayerAlerts({
+          now: now,
+          days: DAYS_AHEAD,
+          shiftHours: deviceTz - locTz,
+          settings: settings,
+          formatTime: PR.formatTime,
+          timesForDay: function (day) {
+            return PR.calculate(day, loc.lat, loc.lng, locTz, settings.prayerMethod || "MWL", settings.prayerAsr || "standard");
+          }
+        });
+        if (!alerts.length) { lastStatus.scheduled = 0; lastStatus.next = null; return lastStatus; }
+
+        if (wantAdhan && MA && MA.schedule) {
+          var alarms = alerts.map(function (a) {
+            return {
+              id: a.id,
+              prayer: a.key,
+              label: a.label,
+              timeText: a.timeText,
+              triggerAtMs: a.at.getTime(),
+              sound: a.sound
+            };
           });
-          var silent = !settings.adhan; // reminders only, no Adhan chime
+          return Promise.resolve(MA.schedule({ alarms: alarms })).then(function (res) {
+            lastStatus.scheduled = (res && typeof res.scheduled === "number") ? res.scheduled : alarms.length;
+            lastStatus.next = alerts[0];
+            lastStatus.exact = (res && res.exact) || "unknown";
+            lastStatus.mode = "full_adhan";
+            lastStatus.off = false;
+            return lastStatus;
+          });
+        }
+
+        // Adhan OFF, plain reminders ON: use LocalNotifications
+        if (!LN) return lastStatus;
+        return ensureReminderChannel(LN).then(function () {
           var notifications = alerts.map(function (a) {
             return {
               id: a.id,
-              channelId: silent ? undefined : CHANNEL_ID,
+              channelId: CHANNEL_ID,
               title: "Time for " + a.label,
               body: "It is time for " + a.label + " prayer" + (a.timeText ? " (" + a.timeText + ")" : "") + ".",
               schedule: { at: a.at, allowWhileIdle: true },
@@ -306,10 +356,11 @@
               extra: { prayer: a.key }
             };
           });
-          if (!notifications.length) { lastStatus.scheduled = 0; lastStatus.next = null; return lastStatus; }
           return Promise.resolve(LN.schedule({ notifications: notifications })).then(function () {
             lastStatus.scheduled = notifications.length;
             lastStatus.next = alerts[0];
+            lastStatus.mode = "reminder";
+            lastStatus.off = false;
             if (LN.checkExactNotificationSetting) {
               return Promise.resolve(LN.checkExactNotificationSetting()).then(function (s) { lastStatus.exact = (s && s.exact_alarm) || "unknown"; return lastStatus; }, function () { return lastStatus; });
             }
@@ -323,25 +374,41 @@
     });
   }
 
-
-  function testAdhanNotification() {
+  function playAdhanNow(sound, label) {
     if (!isNative()) return Promise.resolve(false);
-    var LN = plugin("LocalNotifications");
-    if (!LN) return Promise.resolve(false);
-    return ensurePermission(LN, true).then(function (perm) {
-      if (perm !== "granted") return false;
-      return ensureChannel(LN).then(function () {
-        return LN.schedule({ notifications: [{
-          id: ID_BASE + 99,
-          channelId: CHANNEL_ID,
-          title: "Mirqah Adhan test",
-          body: "Adhan notifications are working on this phone.",
-          schedule: { at: new Date(Date.now() + 5000), allowWhileIdle: true },
-          smallIcon: "ic_stat_hifz",
-          autoCancel: true
-        }] });
-      }).then(function () { return true; });
+    var MA = plugin("MirqahAdhan");
+    if (!MA || !MA.playNow) return Promise.resolve(false);
+    return Promise.resolve(MA.playNow({
+      prayer: "manual",
+      label: label || "Mirqah Adhan",
+      sound: sound || "adhan_makkah"
+    })).then(function () { return true; }, function () { return false; });
+  }
+
+  function stopAdhanNow() {
+    if (!isNative()) return Promise.resolve(false);
+    var MA = plugin("MirqahAdhan");
+    if (!MA || !MA.stop) return Promise.resolve(false);
+    return Promise.resolve(MA.stop()).then(function () { return true; }, function () { return false; });
+  }
+
+  function scheduleTestAdhan(delayMs, sound, label) {
+    if (!isNative()) return Promise.resolve(false);
+    var MA = plugin("MirqahAdhan");
+    if (!MA || !MA.scheduleTest) return Promise.resolve(false);
+    return requestNotificationPermission().then(function (ok) {
+      if (!ok) return false;
+      return Promise.resolve(MA.scheduleTest({
+        delayMs: delayMs || 5000,
+        prayer: "test",
+        label: label || "Mirqah Adhan Test",
+        sound: sound || "adhan_makkah"
+      })).then(function () { return true; });
     }).catch(function () { return false; });
+  }
+
+  function testAdhanNotification(sound) {
+    return scheduleTestAdhan(5000, sound, "Mirqah Adhan Test");
   }
 
   // Ask for (or confirm) Android notification permission. Resolves to true when granted.
@@ -359,7 +426,7 @@
     if (!LN) return Promise.resolve(false);
     return requestNotificationPermission().then(function (ok) {
       if (!ok) return false;
-      return ensureChannel(LN).then(function () {
+      return ensureReminderChannel(LN).then(function () {
         return LN.schedule({ notifications: [{
           id: ID_BASE + 98,
           channelId: CHANNEL_ID,
@@ -378,9 +445,13 @@
   var api = {
     isNative: isNative,
     plugin: plugin,
+    soundForPrayer: soundForPrayer,
     buildPrayerAlerts: buildPrayerAlerts,
     installSpeechShim: installSpeechShim,
     syncPrayerAlerts: syncPrayerAlerts,
+    playAdhanNow: playAdhanNow,
+    stopAdhanNow: stopAdhanNow,
+    scheduleTestAdhan: scheduleTestAdhan,
     testAdhanNotification: testAdhanNotification,
     requestNotificationPermission: requestNotificationPermission,
     sendTestNotification: sendTestNotification,

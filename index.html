@@ -191,6 +191,60 @@
       <div id="prayerList" class="prayer-list"></div>
     </div>
 
+    <div class="card qibla-card" id="qiblaCard">
+      <div class="qibla-head">
+        <h3 class="inner">Qibla Compass</h3>
+        <span class="qibla-badge" id="qiblaStatus">Static bearing</span>
+      </div>
+      <div class="qibla-dial-wrap">
+        <svg class="qibla-dial" id="qiblaDial" viewBox="0 0 220 220" role="img" aria-label="Qibla compass dial">
+          <defs>
+            <radialGradient id="qiblaBg" cx="50%" cy="45%" r="55%">
+              <stop offset="0%" stop-color="#24365C" />
+              <stop offset="100%" stop-color="#101830" />
+            </radialGradient>
+          </defs>
+          <circle cx="110" cy="110" r="102" fill="url(#qiblaBg)" stroke="#D4A24C" stroke-width="3" class="qibla-outer-ring" />
+          <circle cx="110" cy="110" r="88" fill="none" stroke="rgba(212,162,76,0.28)" stroke-width="1" stroke-dasharray="3 4" />
+          <!-- Top fixed phone pointer -->
+          <polygon points="110,4 104,16 116,16" fill="#D4A24C" />
+          <!-- Rotating compass rose (rotates by -heading so N points North) -->
+          <g id="qiblaRose" transform="rotate(0 110 110)">
+            <text x="110" y="34" text-anchor="middle" fill="#E2B766" font-size="14" font-weight="700">N</text>
+            <text x="188" y="115" text-anchor="middle" fill="#FAF7F0" font-size="12" font-weight="600" opacity="0.82">E</text>
+            <text x="110" y="194" text-anchor="middle" fill="#FAF7F0" font-size="12" font-weight="600" opacity="0.82">S</text>
+            <text x="32" y="115" text-anchor="middle" fill="#FAF7F0" font-size="12" font-weight="600" opacity="0.82">W</text>
+            <line x1="110" y1="16" x2="110" y2="21" stroke="#E2B766" stroke-width="2" />
+            <line x1="204" y1="110" x2="199" y2="110" stroke="#FAF7F0" stroke-width="1.5" opacity="0.6" />
+            <line x1="110" y1="204" x2="110" y2="199" stroke="#FAF7F0" stroke-width="1.5" opacity="0.6" />
+            <line x1="16" y1="110" x2="21" y2="110" stroke="#FAF7F0" stroke-width="1.5" opacity="0.6" />
+            <!-- Gold Qibla indicator rotated to exact bearing from North -->
+            <g id="qiblaArrow" transform="rotate(65 110 110)">
+              <line x1="110" y1="110" x2="110" y2="44" stroke="#D4A24C" stroke-width="3.5" stroke-linecap="round" />
+              <polygon points="110,27 101,47 119,47" fill="#D4A24C" />
+              <rect x="103" y="49" width="14" height="14" rx="2" fill="#101830" stroke="#E2B766" stroke-width="1.5" />
+              <line x1="103" y1="54" x2="117" y2="54" stroke="#E2B766" stroke-width="1.5" />
+            </g>
+          </g>
+          <!-- Center hub -->
+          <circle cx="110" cy="110" r="8" fill="#FAF7F0" stroke="#D4A24C" stroke-width="2.5" />
+        </svg>
+      </div>
+      <div class="qibla-stats">
+        <div class="qibla-stat">
+          <div class="muted">Qibla direction</div>
+          <div class="qibla-val" id="qiblaAngle">65° ENE</div>
+        </div>
+        <div class="qibla-stat">
+          <div class="muted">Distance to Makkah</div>
+          <div class="qibla-val" id="qiblaDistance">3,729 km</div>
+        </div>
+      </div>
+      <button class="btn ghost small" id="qiblaEnableBtn" hidden>Enable live compass</button>
+      <div class="muted qibla-note">Move your phone in a figure 8 if the compass needle drifts.</div>
+    </div>
+
+
     <div class="card form">
       <h3 class="inner">Location and calculation</h3>
       <label>City
@@ -213,10 +267,19 @@
     <div class="card form">
       <h3 class="inner">Adhan and reminders</h3>
       <label class="check"><input type="checkbox" id="adhanToggle" checked> Play Adhan when prayer time arrives</label>
+      <label>Adhan voice
+        <select id="adhanVoice">
+          <option value="adhan_makkah">Makkah (Al-Haram)</option>
+          <option value="adhan_madinah">Madinah (Al-Masjid an-Nabawi)</option>
+          <option value="adhan_mishary">Mishary Rashid Alafasy</option>
+        </select>
+      </label>
+      <label class="check"><input type="checkbox" id="fajrAdhanToggle" checked> Use dedicated Fajr Adhan</label>
       <div class="row2">
         <button class="btn gold" id="testAdhanBtn">Test Adhan</button>
         <button class="btn ghost" id="stopAdhanBtn" hidden>Stop Adhan</button>
       </div>
+      <button class="btn ghost small" id="testBgAdhanBtn" hidden>Test lock screen Adhan (5s)</button>
       <label class="check"><input type="checkbox" id="notifToggle"> Send prayer notifications</label>
       <button class="btn ghost small" id="testNotifBtn">Test notification</button>
       <div class="notice" id="adhanNotice">Web apps can play the Adhan only while this page is open. When added to your home screen, Mirqah can also send plain reminder notifications.</div>

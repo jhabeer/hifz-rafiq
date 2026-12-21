@@ -1,5 +1,5 @@
-const VERSION = "mirqah-v6";
-const SHELL = ["./", "index.html", "style.css", "app.js", "lib.js", "tajweed.js", "prayer.js", "arabic.js", "native.js", "config.js", "backend.js", "surahs.js", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/apple-touch-icon.png", "assets/adhan.mp3"];
+const VERSION = "mirqah-v7";
+const SHELL = ["./", "index.html", "style.css", "app.js", "lib.js", "tajweed.js", "prayer.js", "arabic.js", "native.js", "config.js", "backend.js", "surahs.js", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/apple-touch-icon.png", "assets/adhan_makkah.mp3", "assets/adhan_madinah.mp3", "assets/adhan_mishary.mp3", "assets/adhan_fajr.mp3"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
