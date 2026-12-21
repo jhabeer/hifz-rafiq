@@ -143,13 +143,13 @@ input[type=checkbox]{width:22px;height:22px;accent-color:var(--g7)}
 
 /* Arabic tutor tab */
 .ar-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
-.ar-tile{background:var(--card);border:1.5px solid var(--line);border-radius:14px;padding:10px 6px;text-align:center;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px}
+.ar-tile{background:var(--card);border:1.5px solid var(--line);border-radius:14px;padding:12px 6px 10px;min-height:102px;text-align:center;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:space-between;gap:8px}
 .ar-tile.active{border-color:var(--g7);background:var(--g1);box-shadow:0 0 0 2px rgba(36,54,92,.22)}
-.ar-tile .ar-ch{font-family:"Amiri Quran","Scheherazade New",serif;font-size:2rem;line-height:1.3;color:var(--g8)}
-.ar-tile .ar-nm{font-size:.78rem;font-weight:700;color:var(--muted)}
+.ar-tile .ar-ch{display:block;font-family:"Amiri Quran","Scheherazade New",serif;font-size:2rem;line-height:1.9;padding:2px 0 6px;color:var(--g8)}
+.ar-tile .ar-nm{display:block;font-size:.76rem;line-height:1.25;font-weight:700;color:var(--muted);margin-top:2px}
 .letter-forms{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:10px 0}
 .form-box{background:var(--cream);border:1px solid var(--line);border-radius:12px;padding:8px 4px;text-align:center}
-.form-box .fb-ar{font-family:"Amiri Quran","Scheherazade New",serif;font-size:2rem;line-height:1.4;color:var(--g8)}
+.form-box .fb-ar{display:block;font-family:"Amiri Quran","Scheherazade New",serif;font-size:2rem;line-height:1.85;padding-bottom:4px;color:var(--g8)}
 .form-box .fb-lbl{font-size:.72rem;color:var(--muted);font-weight:600}
 .letter-head{display:flex;justify-content:space-between;align-items:center;gap:10px}
 .letter-ex{display:flex;justify-content:space-between;align-items:center;gap:10px;background:var(--g1);border-radius:12px;padding:10px 12px;margin-top:8px}
@@ -192,3 +192,17 @@ button.bismillah.playing{border-color:var(--gold);box-shadow:0 0 0 2px rgba(212,
 .qibla-val{font-size:1.12rem;font-weight:800;color:var(--indigo);margin-top:2px;font-variant-numeric:tabular-nums}
 .qibla-note{font-size:.82rem;text-align:center;margin-top:10px}
 #qiblaEnableBtn{width:100%;margin-top:10px}
+
+
+.qibla-stats-3{grid-template-columns:repeat(3,1fr);gap:8px}
+.qibla-stats-3 .qibla-stat{padding:8px 6px}
+.qibla-stats-3 .qibla-val{font-size:.98rem}
+.qibla-meta-row{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px;font-size:.82rem}
+.qibla-acc{font-weight:700;padding:3px 9px;border-radius:999px;background:var(--g1);color:var(--indigo);border:1px solid var(--line)}
+.qibla-acc.high{background:rgba(30,127,79,.12);color:var(--ok);border-color:var(--ok)}
+.qibla-acc.med{background:var(--gold-soft);color:var(--indigo);border-color:var(--gold)}
+.qibla-acc.low{background:rgba(192,57,43,.1);color:var(--bad);border-color:var(--bad)}
+.qibla-loc{text-align:right;font-variant-numeric:tabular-nums}
+.qibla-cal-warn{margin-top:8px;padding:9px 11px;border-radius:10px;background:#FFF4E5;border:1px solid var(--gold);color:#7A4B00;font-size:.83rem;line-height:1.35}
+.qibla-actions{margin-top:10px}
+.qibla-actions .btn{flex:1}

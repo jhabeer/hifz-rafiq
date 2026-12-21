@@ -230,18 +230,29 @@
           <circle cx="110" cy="110" r="8" fill="#FAF7F0" stroke="#D4A24C" stroke-width="2.5" />
         </svg>
       </div>
-      <div class="qibla-stats">
+      <div class="qibla-stats qibla-stats-3">
         <div class="qibla-stat">
-          <div class="muted">Qibla direction</div>
+          <div class="muted">Qibla (True N)</div>
           <div class="qibla-val" id="qiblaAngle">65° ENE</div>
         </div>
         <div class="qibla-stat">
-          <div class="muted">Distance to Makkah</div>
+          <div class="muted">Phone heading</div>
+          <div class="qibla-val" id="qiblaHeadingVal">--°</div>
+        </div>
+        <div class="qibla-stat">
+          <div class="muted">To Makkah</div>
           <div class="qibla-val" id="qiblaDistance">3,729 km</div>
         </div>
       </div>
-      <button class="btn ghost small" id="qiblaEnableBtn" hidden>Enable live compass</button>
-      <div class="muted qibla-note">Move your phone in a figure 8 if the compass needle drifts.</div>
+      <div class="qibla-meta-row">
+        <span class="qibla-acc" id="qiblaAccuracy">Compass: waiting...</span>
+        <span class="muted qibla-loc" id="qiblaLocLabel">Abuja, Nigeria</span>
+      </div>
+      <div class="qibla-cal-warn" id="qiblaCalWarn" hidden>Compass accuracy is low. Move your phone in a figure 8 away from magnets or metal cases.</div>
+      <div class="row2 qibla-actions">
+        <button class="btn ghost small" id="qiblaGpsBtn">Update GPS location</button>
+        <button class="btn ghost small" id="qiblaEnableBtn" hidden>Enable live compass</button>
+      </div>
     </div>
 
 

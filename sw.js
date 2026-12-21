@@ -1,4 +1,4 @@
-const VERSION = "mirqah-v7";
+const VERSION = "mirqah-v8";
 const SHELL = ["./", "index.html", "style.css", "app.js", "lib.js", "tajweed.js", "prayer.js", "arabic.js", "native.js", "config.js", "backend.js", "surahs.js", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/apple-touch-icon.png", "assets/adhan_makkah.mp3", "assets/adhan_madinah.mp3", "assets/adhan_mishary.mp3", "assets/adhan_fajr.mp3"];
 
 self.addEventListener("install", (e) => {

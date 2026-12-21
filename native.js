@@ -440,6 +440,55 @@
     }).catch(function () { return false; });
   }
 
+
+  // ---------- Native Compass (True North) & GPS Location ----------
+  var compassHandle = null;
+
+  function startNativeCompass(lat, lng, onHeading) {
+    if (!isNative()) return Promise.resolve(false);
+    var MC = plugin("MirqahCompass");
+    if (!MC || !MC.startCompass) return Promise.resolve(false);
+    return stopNativeCompass().then(function () {
+      var addP = MC.addListener
+        ? Promise.resolve(MC.addListener("compassHeading", function (data) { if (onHeading) onHeading(data); }))
+        : Promise.resolve(null);
+      return addP.then(function (handle) {
+        compassHandle = handle;
+        return Promise.resolve(MC.startCompass({ lat: lat, lng: lng })).then(function (res) {
+          return !!(res && res.started);
+        });
+      });
+    }).catch(function () { return false; });
+  }
+
+  function stopNativeCompass() {
+    if (!isNative()) return Promise.resolve();
+    var MC = plugin("MirqahCompass");
+    var tasks = [];
+    if (compassHandle && compassHandle.remove) {
+      tasks.push(Promise.resolve(compassHandle.remove()).catch(function () {}));
+    }
+    compassHandle = null;
+    if (MC && MC.stopCompass) {
+      tasks.push(Promise.resolve(MC.stopCompass()).catch(function () {}));
+    }
+    return Promise.all(tasks);
+  }
+
+  function setNativeCompassLocation(lat, lng) {
+    if (!isNative()) return Promise.resolve();
+    var MC = plugin("MirqahCompass");
+    if (!MC || !MC.setLocation) return Promise.resolve();
+    return Promise.resolve(MC.setLocation({ lat: lat, lng: lng })).catch(function () {});
+  }
+
+  function getNativeLocation() {
+    if (!isNative()) return Promise.reject(new Error("Not running in native app"));
+    var MC = plugin("MirqahCompass");
+    if (!MC || !MC.getCurrentLocation) return Promise.reject(new Error("Native location plugin unavailable"));
+    return Promise.resolve(MC.getCurrentLocation());
+  }
+
   function getStatus() { return lastStatus; }
 
   var api = {
@@ -455,6 +504,10 @@
     testAdhanNotification: testAdhanNotification,
     requestNotificationPermission: requestNotificationPermission,
     sendTestNotification: sendTestNotification,
+    startNativeCompass: startNativeCompass,
+    stopNativeCompass: stopNativeCompass,
+    setNativeCompassLocation: setNativeCompassLocation,
+    getNativeLocation: getNativeLocation,
     getStatus: getStatus,
     mapError: mapError,
     CHANNEL_ID: CHANNEL_ID

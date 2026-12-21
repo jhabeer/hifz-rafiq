@@ -141,7 +141,7 @@
   }
 
 
-  var KAABA = { lat: 21.4225, lng: 39.8262 };
+  var KAABA = { lat: 21.422487, lng: 39.826206 };
   var CARDINALS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
 
   function qiblaBearing(lat, lng) {
@@ -169,6 +169,17 @@
     return CARDINALS[Math.round(norm / 22.5) % 16];
   }
 
+
+  function relativeQiblaAngle(qiblaDeg, headingDeg) {
+    return ((qiblaDeg - headingDeg + 540) % 360) - 180;
+  }
+
+  function unwrapAngle(prevAngle, targetAngle) {
+    if (typeof prevAngle !== "number" || isNaN(prevAngle)) return targetAngle;
+    var delta = ((targetAngle - prevAngle + 540) % 360) - 180;
+    return prevAngle + delta;
+  }
+
   var api = {
     METHODS: METHODS,
     CITIES: CITIES,
@@ -179,7 +190,9 @@
     formatCountdown: formatCountdown,
     qiblaBearing: qiblaBearing,
     qiblaDistanceKm: qiblaDistanceKm,
-    cardinalDirection: cardinalDirection
+    cardinalDirection: cardinalDirection,
+    relativeQiblaAngle: relativeQiblaAngle,
+    unwrapAngle: unwrapAngle
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.HifzPrayer = api;

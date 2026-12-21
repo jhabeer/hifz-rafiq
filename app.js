@@ -1060,12 +1060,14 @@
     $("stopAdhanBtn").hidden = true;
   }
 
-  // ---------- QIBLA COMPASS ----------
+  // ---------- QIBLA COMPASS (Native True North + Web Fallback) ----------
   var qiblaListening = false;
   var qiblaHeading = null;
   var qiblaSmoothRot = 0;
   var qiblaCurrentBearing = 65;
   var qiblaFallbackTimer = null;
+  var qiblaUsingNative = false;
+  var qiblaAbsoluteOnly = false;
 
   function updateQiblaUI() {
     var loc = getActiveLocation();
@@ -1077,54 +1079,116 @@
     var angleEl = $("qiblaAngle");
     var distEl = $("qiblaDistance");
     var arrowEl = $("qiblaArrow");
-    if (angleEl) angleEl.textContent = Math.round(deg) + "° " + card;
+    var locEl = $("qiblaLocLabel");
+    if (angleEl) angleEl.textContent = deg.toFixed(1) + "° " + card;
     if (distEl) distEl.textContent = Math.round(dist).toLocaleString() + " km";
     if (arrowEl) arrowEl.setAttribute("transform", "rotate(" + deg.toFixed(1) + " 110 110)");
-    applyQiblaHeading(qiblaHeading);
+    if (locEl) locEl.textContent = loc.name || (loc.lat.toFixed(4) + ", " + loc.lng.toFixed(4));
+    if (qiblaUsingNative && isNativeApp() && window.HifzNative && window.HifzNative.setNativeCompassLocation) {
+      window.HifzNative.setNativeCompassLocation(loc.lat, loc.lng);
+    }
+    applyQiblaHeading(qiblaHeading, null);
   }
 
-  function applyQiblaHeading(heading) {
+  function updateQiblaAccuracyUI(accuracy, isTrueNorth, pitch) {
+    var accEl = $("qiblaAccuracy");
+    var warnEl = $("qiblaCalWarn");
+    if (!accEl) return;
+    accEl.classList.remove("high", "med", "low");
+    if (typeof accuracy !== "number") {
+      accEl.textContent = isTrueNorth ? "True North" : "Web compass";
+      accEl.classList.add("med");
+      if (warnEl) warnEl.hidden = true;
+      return;
+    }
+    var tilted = typeof pitch === "number" && Math.abs(pitch) > 60;
+    if (accuracy >= 3) {
+      accEl.textContent = (isTrueNorth ? "True North · " : "") + "High accuracy";
+      accEl.classList.add("high");
+      if (warnEl) {
+        warnEl.hidden = !tilted;
+        if (tilted) warnEl.textContent = "Hold your phone flat (screen facing up) for the most accurate Qibla reading.";
+      }
+    } else if (accuracy === 2) {
+      accEl.textContent = (isTrueNorth ? "True North · " : "") + "Medium accuracy";
+      accEl.classList.add("med");
+      if (warnEl) {
+        warnEl.hidden = !tilted;
+        if (tilted) warnEl.textContent = "Hold your phone flat (screen facing up) for the most accurate Qibla reading.";
+      }
+    } else {
+      accEl.textContent = accuracy === 1 ? "Low accuracy — calibrate" : "Needs calibration";
+      accEl.classList.add("low");
+      if (warnEl) {
+        warnEl.textContent = "Compass accuracy is low. Move your phone in a figure 8 away from magnets or metal cases.";
+        warnEl.hidden = false;
+      }
+    }
+  }
+
+  function applyQiblaHeading(heading, meta) {
     var rose = $("qiblaRose");
     var card = $("qiblaCard");
     var badge = $("qiblaStatus");
+    var headEl = $("qiblaHeadingVal");
     if (!rose || !card || !badge) return;
     if (typeof heading !== "number" || isNaN(heading)) {
       rose.setAttribute("transform", "rotate(0 110 110)");
       card.classList.remove("aligned");
+      if (headEl) headEl.textContent = "--°";
       return;
     }
     var target = -heading;
-    var delta = ((target - qiblaSmoothRot + 540) % 360) - 180;
-    qiblaSmoothRot += delta;
+    qiblaSmoothRot = PR.unwrapAngle(qiblaSmoothRot, target);
     rose.setAttribute("transform", "rotate(" + qiblaSmoothRot.toFixed(1) + " 110 110)");
 
-    var diff = Math.abs(((qiblaCurrentBearing - heading + 540) % 360) - 180);
+    if (headEl) headEl.textContent = Math.round(heading) + "° " + PR.cardinalDirection(heading);
+
+    var diff = Math.abs(PR.relativeQiblaAngle(qiblaCurrentBearing, heading));
     if (diff <= 5) {
       card.classList.add("aligned");
       badge.textContent = "Aligned with Qibla";
     } else {
       card.classList.remove("aligned");
-      badge.textContent = "Live compass";
+      badge.textContent = (meta && meta.isTrueNorth) ? "True North live" : "Live compass";
     }
+    if (meta) updateQiblaAccuracyUI(meta.accuracy, meta.isTrueNorth, meta.pitch);
   }
 
   function onDeviceOrientation(e) {
     var heading = null;
     if (typeof e.webkitCompassHeading === "number" && !isNaN(e.webkitCompassHeading)) {
       heading = e.webkitCompassHeading;
-    } else if (typeof e.alpha === "number" && !isNaN(e.alpha)) {
+    } else if (e.absolute === true && typeof e.alpha === "number" && !isNaN(e.alpha)) {
       heading = (360 - e.alpha) % 360;
     }
     if (heading === null) return;
     clearTimeout(qiblaFallbackTimer);
     qiblaHeading = ((heading % 360) + 360) % 360;
-    applyQiblaHeading(qiblaHeading);
+    applyQiblaHeading(qiblaHeading, { isTrueNorth: typeof e.webkitCompassHeading === "number" });
   }
 
   function startQiblaCompass() {
     if (qiblaListening) return;
     var btn = $("qiblaEnableBtn");
     var badge = $("qiblaStatus");
+    var loc = getActiveLocation();
+
+    if (isNativeApp() && window.HifzNative && window.HifzNative.startNativeCompass) {
+      if (btn) btn.hidden = true;
+      qiblaListening = true;
+      qiblaUsingNative = true;
+      window.HifzNative.startNativeCompass(loc.lat, loc.lng, function (data) {
+        if (!data || typeof data.heading !== "number" || isNaN(data.heading)) return;
+        clearTimeout(qiblaFallbackTimer);
+        qiblaHeading = ((data.heading % 360) + 360) % 360;
+        applyQiblaHeading(qiblaHeading, data);
+      }).then(function (started) {
+        if (!started && badge) badge.textContent = "Static bearing";
+      });
+      return;
+    }
+
     if (typeof window.DeviceOrientationEvent === "undefined") {
       if (badge) badge.textContent = "Static bearing";
       if (btn) btn.hidden = true;
@@ -1137,8 +1201,13 @@
     }
     if (btn) btn.hidden = true;
     qiblaListening = true;
-    window.addEventListener("deviceorientationabsolute", onDeviceOrientation, true);
-    window.addEventListener("deviceorientation", onDeviceOrientation, true);
+    qiblaUsingNative = false;
+    qiblaAbsoluteOnly = "ondeviceorientationabsolute" in window;
+    if (qiblaAbsoluteOnly) {
+      window.addEventListener("deviceorientationabsolute", onDeviceOrientation, true);
+    } else {
+      window.addEventListener("deviceorientation", onDeviceOrientation, true);
+    }
     clearTimeout(qiblaFallbackTimer);
     qiblaFallbackTimer = setTimeout(function () {
       if (qiblaHeading === null && badge) badge.textContent = "Static bearing";
@@ -1149,6 +1218,11 @@
     clearTimeout(qiblaFallbackTimer);
     if (!qiblaListening) return;
     qiblaListening = false;
+    if (qiblaUsingNative && isNativeApp() && window.HifzNative && window.HifzNative.stopNativeCompass) {
+      qiblaUsingNative = false;
+      window.HifzNative.stopNativeCompass();
+      return;
+    }
     window.removeEventListener("deviceorientationabsolute", onDeviceOrientation, true);
     window.removeEventListener("deviceorientation", onDeviceOrientation, true);
   }
@@ -1159,7 +1233,6 @@
         if (res === "granted") {
           $("qiblaEnableBtn").hidden = true;
           qiblaListening = true;
-          window.addEventListener("deviceorientationabsolute", onDeviceOrientation, true);
           window.addEventListener("deviceorientation", onDeviceOrientation, true);
           toast("Live Qibla compass enabled.");
         } else {
@@ -1257,18 +1330,77 @@
   };
   $("prayerMethod").onchange = function () { state.settings.prayerMethod = $("prayerMethod").value; save(); updatePrayerUI(); syncNativeAdhan(false); };
   $("prayerAsr").onchange = function () { state.settings.prayerAsr = $("prayerAsr").value; save(); updatePrayerUI(); syncNativeAdhan(false); };
-  $("prayerGeoBtn").onclick = function () {
-    if (!navigator.geolocation) { toast("Location is not available in this browser. Pick your city above."); return; }
-    toast("Finding your location...");
+  function applyGpsCoordinates(lat, lng, accuracyM, isCached) {
+    var rLat = Math.round(lat * 10000) / 10000;
+    var rLng = Math.round(lng * 10000) / 10000;
+    var accText = (typeof accuracyM === "number" && accuracyM > 0) ? " (±" + Math.round(accuracyM) + " m)" : "";
+    var baseName = "GPS " + rLat.toFixed(4) + ", " + rLng.toFixed(4) + accText;
+    state.settings.prayerGeo = { name: baseName, lat: rLat, lng: rLng, accuracy: accuracyM || null };
+    save();
+    updatePrayerUI();
+    syncNativeAdhan(false);
+    toast(isCached ? "Location updated from last GPS fix." : "GPS locked! Prayer times and Qibla updated.");
+
+    // Optional non-blocking reverse geocode to add city/area name when online
+    if (typeof fetch === "function") {
+      try {
+        fetch("https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=" + encodeURIComponent(rLat) + "&longitude=" + encodeURIComponent(rLng) + "&localityLanguage=en")
+          .then(function (r) { return r.ok ? r.json() : null; })
+          .then(function (j) {
+            if (!j || !state.settings.prayerGeo || state.settings.prayerGeo.lat !== rLat || state.settings.prayerGeo.lng !== rLng) return;
+            var place = [j.locality || j.city, j.principalSubdivision || j.countryName].filter(Boolean).join(", ");
+            if (place) {
+              state.settings.prayerGeo.name = place + accText;
+              save();
+              updatePrayerUI();
+            }
+          }).catch(function () { /* offline is fine */ });
+      } catch (e) { /* ignore */ }
+    }
+  }
+
+  function grabGpsLocation(btn) {
+    var origText = btn ? btn.textContent : "";
+    if (btn) { btn.disabled = true; btn.textContent = "Getting GPS location..."; }
+    function done() {
+      if (btn) { btn.disabled = false; btn.textContent = origText; }
+    }
+
+    if (isNativeApp() && window.HifzNative && window.HifzNative.getNativeLocation) {
+      window.HifzNative.getNativeLocation().then(function (res) {
+        done();
+        if (res && typeof res.lat === "number" && typeof res.lng === "number") {
+          applyGpsCoordinates(res.lat, res.lng, res.accuracy, !!res.isCached);
+        } else {
+          toast("Could not read GPS coordinates. Please try again.");
+        }
+      }, function (err) {
+        done();
+        var msg = (err && (err.message || err.errorMessage)) || "Could not get GPS location. Turn on Location and try again.";
+        toast(msg);
+      });
+      return;
+    }
+
+    if (!navigator.geolocation) {
+      done();
+      toast("Location is not available in this browser. Pick your city above.");
+      return;
+    }
     navigator.geolocation.getCurrentPosition(function (pos) {
-      var lat = Math.round(pos.coords.latitude * 10000) / 10000;
-      var lng = Math.round(pos.coords.longitude * 10000) / 10000;
-      state.settings.prayerGeo = { name: "Your location (" + lat + ", " + lng + ")", lat: lat, lng: lng };
-      save(); updatePrayerUI(); syncNativeAdhan(false); toast("Prayer times and Qibla updated for your location.");
-    }, function () {
-      toast("Could not get location. Please choose a city from the list.");
-    }, { timeout: 10000 });
-  };
+      done();
+      applyGpsCoordinates(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy, false);
+    }, function (err) {
+      done();
+      var msg = (err && err.code === 1)
+        ? "Location permission was denied. Allow location access in your browser settings."
+        : "Could not get GPS location. Turn on Location and try again.";
+      toast(msg);
+    }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 });
+  }
+
+  $("prayerGeoBtn").onclick = function () { grabGpsLocation($("prayerGeoBtn")); };
+  if ($("qiblaGpsBtn")) $("qiblaGpsBtn").onclick = function () { grabGpsLocation($("qiblaGpsBtn")); };
   $("adhanToggle").onchange = function () { state.settings.adhan = $("adhanToggle").checked; save(); syncNativeAdhan(true); };
   $("adhanVoice").onchange = function () {
     state.settings.adhanVoice = $("adhanVoice").value;

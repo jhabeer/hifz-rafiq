@@ -477,4 +477,39 @@ t("Prayer tab includes Qibla Compass UI and Muezzin + Fajr Adhan controls", () =
   assert.ok(nat.includes("stopAdhanNow"));
 });
 
+
+t("Qibla bearing matches exact reference bearings (Abuja, Lagos, London, New York) and relative arrow math", () => {
+  const refs = [
+    { name: "Abuja", lat: 9.0579, lng: 7.4951, deg: 64.8, card: "ENE" },
+    { name: "Lagos", lat: 6.5244, lng: 3.3792, deg: 63.5, card: "ENE" },
+    { name: "London", lat: 51.5074, lng: -0.1278, deg: 119.0, card: "ESE" },
+    { name: "New York", lat: 40.7128, lng: -74.006, deg: 58.5, card: "ENE" }
+  ];
+  refs.forEach((c) => {
+    const b = PR.qiblaBearing(c.lat, c.lng);
+    assert.ok(Math.abs(b - c.deg) <= 0.3, c.name + " bearing " + b.toFixed(2) + " expected " + c.deg);
+    assert.strictEqual(PR.cardinalDirection(b), c.card, c.name + " cardinal");
+  });
+  // Relative Qibla angle sanity check for Abuja (65 deg)
+  assert.strictEqual(PR.relativeQiblaAngle(65, 0), 65);
+  assert.strictEqual(PR.relativeQiblaAngle(65, 65), 0);
+  assert.strictEqual(PR.relativeQiblaAngle(65, 90), -25);
+  // Continuous angle unwrapping across 0/360 boundary (no 358-degree jump)
+  assert.strictEqual(PR.unwrapAngle(-359, -1), -361);
+  assert.strictEqual(PR.unwrapAngle(-1, -359), 1);
+});
+
+t("Native Android MirqahCompassPlugin (True North + GPS) is registered and Arabic tiles prevent descender overlap", () => {
+  const mainAct = fs.readFileSync(path.join(ROOT, "android/app/src/main/java/com/jabir/mirqah/MainActivity.java"), "utf8");
+  const regIdx = mainAct.indexOf("registerPlugin(MirqahCompassPlugin.class)");
+  const superIdx = mainAct.indexOf("super.onCreate(savedInstanceState)");
+  assert.ok(regIdx > 0 && regIdx < superIdx, "MirqahCompassPlugin must be registered before super.onCreate");
+  const pluginSrc = fs.readFileSync(path.join(ROOT, "android/app/src/main/java/com/jabir/mirqah/MirqahCompassPlugin.java"), "utf8");
+  assert.ok(pluginSrc.includes("GeomagneticField"));
+  assert.ok(pluginSrc.includes("TYPE_ROTATION_VECTOR"));
+  assert.ok(pluginSrc.includes("getCurrentLocation"));
+  const css = fs.readFileSync(path.join(ROOT, "style.css"), "utf8");
+  assert.ok(css.includes(".ar-tile .ar-ch{display:block;") && css.includes("line-height:1.9"), "Arabic tile descender spacing");
+});
+
 console.log("\n" + passed + " tests passed");
