@@ -91,6 +91,20 @@ jobs:
           "$BUILD_TOOLS/aapt2" dump badging Mirqah.apk | head -n 35
           echo "=== MANIFEST FLAGS CHECK ==="
           "$BUILD_TOOLS/aapt2" dump xmltree Mirqah.apk --file AndroidManifest.xml | grep -E "debuggable|testOnly|versionCode|versionName|package=" || true
+          echo "=== ZIPALIGN CHECK (4 byte alignment of uncompressed entries) ==="
+          "$BUILD_TOOLS/zipalign" -c -p -v 4 Mirqah.apk | tail -n 3
+          "$BUILD_TOOLS/zipalign" -c -p 4 Mirqah.apk
+          echo "zipalign: OK"
+          echo "=== BADGING, LABEL AND ICON CHECK ==="
+          "$BUILD_TOOLS/aapt2" dump badging Mirqah.apk | grep -E "^package:|^application-label:|^application-icon|^application:"
+          "$BUILD_TOOLS/aapt2" dump badging Mirqah.apk | grep -q "^application-icon"
+          "$BUILD_TOOLS/aapt2" dump badging Mirqah.apk | grep -q "application-label:'Mirqah'"
+          if "$BUILD_TOOLS/aapt2" dump xmltree Mirqah.apk --file AndroidManifest.xml | grep -q "debuggable"; then echo "APK is debuggable"; exit 1; fi
+          echo "=== ZIP INTEGRITY AND SHA-256 ==="
+          unzip -tq Mirqah.apk
+          sha256sum Mirqah.apk | tee Mirqah.apk.sha256
+          cp Mirqah.apk "Mirqah-v$(grep -o 'versionName "[^"]*"' android/app/build.gradle | cut -d'"' -f2).apk"
+          ls -l Mirqah*.apk
 
       - name: Clean up temporary keystore
         if: always()
@@ -100,7 +114,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Mirqah-apk
-          path: Mirqah.apk
+          path: |
+            Mirqah.apk
+            Mirqah-v*.apk
+            Mirqah.apk.sha256
           retention-days: 90
 
       - name: Remove stale debug APK from android-latest release if present
@@ -120,6 +137,9 @@ jobs:
             Download Mirqah.apk below and open it on your Android phone to install or update cleanly.
 
             Commit: ${{ github.sha }}
-          files: Mirqah.apk
+          files: |
+            Mirqah.apk
+            Mirqah-v*.apk
+            Mirqah.apk.sha256
           prerelease: true
           fail_on_unmatched_files: true

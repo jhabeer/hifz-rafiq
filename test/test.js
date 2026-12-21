@@ -540,7 +540,7 @@ t("v1.1.3: native Android Arabic speech plugin, TTS_SERVICE query, and no browse
   assert.ok(app.includes("translate.googleapis.com/translate_tts"), "online Arabic pronunciation fallback");
   assert.ok(app.includes("Android Settings > Text-to-speech"), "helpful message when no Arabic voice");
   const gradle = fs.readFileSync(path.join(ROOT, "android/app/build.gradle"), "utf8");
-  assert.ok(gradle.includes("versionCode 5") && gradle.includes('versionName "1.1.3"'));
+  assert.ok(gradle.includes("versionCode 6") && gradle.includes('versionName "1.1.4"'));
 });
 
 t("v1.1.3: native bridge speakArabic resolves plugin results and stays inactive on the web", async () => {
