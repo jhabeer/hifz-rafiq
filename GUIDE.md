@@ -8,9 +8,11 @@ Live app: https://jhabeer.github.io/hifz-rafiq/
 
 Code: https://github.com/jhabeer/hifz-rafiq
 
+Android app (latest signed build, v1.1.2): https://github.com/jhabeer/hifz-rafiq/releases/download/android-latest/Mirqah.apk
+
 # 1. What you have now
 
-Mirqah is a web app. It is a website that behaves like an app. It runs in a browser on your iPhone, on an Android phone, or on your PC. You can also add it to the home screen so it opens like a normal app.
+Mirqah is a web app, and the same code is also built into a real Android app. The web version is a website that behaves like an app. It runs in a browser on your iPhone, on an Android phone, or on your PC. You can also add it to the home screen so it opens like a normal app.
 
 It is built with three simple languages:
 
@@ -18,7 +20,7 @@ It is built with three simple languages:
 2. CSS describes how it looks: colours, sizes, spacing and fonts.
 3. JavaScript makes it do things: load surahs, play audio, hide words, listen to recitation and save progress.
 
-There is no build step. The files you see in the repository are exactly the files the browser uses. That makes it a friendly first project, because you can change a line, refresh the page, and see the result straight away.
+The web app has no build step. The files you see in the repository are exactly the files the browser uses. That makes it a friendly first project, because you can change a line, refresh the page, and see the result straight away.
 
 This guide takes you through six things:
 
@@ -27,7 +29,10 @@ This guide takes you through six things:
 3. Understanding how the files fit together.
 4. Running the app on your own computer.
 5. Understanding how each feature works.
-6. Changing the app, publishing the change, and growing it into a real Android app later.
+6. Changing the app, publishing the change, and understanding the Android app.
+7. The Android app as it is today in Mirqah v1.1.2: permanent signing, the native Adhan, the True North Qibla compass and GPS, and Arabic spacing.
+
+This guide describes Mirqah v1.1.2 (Android versionCode 4).
 
 # 2. Install your tools
 
@@ -97,13 +102,19 @@ You will now see these files in the Explorer:
 9. GUIDE.md
 10. icons (a folder with the app icons)
 11. test (a folder with the test file)
+12. prayer.js, arabic.js, tajweed.js (prayer times, the kids Arabic tutor, and Tajweed rules)
+13. native.js (connects the Android app to the native Adhan, compass and GPS features)
+14. backend.js, config.js and supabase (optional cloud account and backup)
+15. assets (the four full Adhan recordings)
+16. android (the Android app project)
+17. ANDROID_AND_BACKEND_GUIDE.md (the Android app and backend owner guide)
 
 # 4. How the files fit together
 
 Think of the app as a small team where each file has one job.
 
-1. **index.html** is the skeleton. It contains every screen and button: Today, Memorise, Recite, Revise, About, and the Study sheet that pops up when you study an ayah. Each important element has an id, such as id="recMic" for the Start reciting button. JavaScript finds elements by these ids.
-2. **style.css** is the look. At the top it defines colour variables like --g8 (deep green) and --gold. Changing one of those values changes that colour everywhere it is used.
+1. **index.html** is the skeleton. It contains every screen and button: Today, Memorise, Recite, Revise, Prayer, Arabic, About, and the Study sheet that pops up when you study an ayah. Each important element has an id, such as id="recMic" for the Start reciting button. JavaScript finds elements by these ids.
+2. **style.css** is the look. At the top it defines colour variables like --indigo (deep midnight indigo) and --gold. Changing one of those values changes that colour everywhere it is used.
 3. **app.js** is the brain. It handles the tabs, loads surahs, plays audio, hides words, runs the microphone check, draws the Today and Revise screens, and saves progress.
 4. **lib.js** is the logic library. It contains the pure rules: cleaning Arabic text (normalise), splitting an ayah into words, matching recited words to the ayah (align and score), and the revision schedule and streak. It is kept separate so it can be tested on its own.
 5. **surahs.js** is the list of all 114 surahs. For each one it stores the number, the Arabic name, the English name, the meaning, the number of ayahs, and the global number of its first ayah (used for audio).
@@ -112,7 +123,7 @@ Think of the app as a small team where each file has one job.
 8. **icons** holds the app icons in different sizes.
 9. **test/test.js** checks the logic in lib.js and prints which tests passed.
 
-The chain is simple. The browser opens index.html. index.html loads style.css and the script files surahs.js, lib.js and app.js. app.js then fills the screens with content and reacts to taps.
+The chain is simple. The browser opens index.html. index.html loads style.css and the script files surahs.js, lib.js and app.js. app.js then fills the screens with content and reacts to taps. Inside the Android app, native.js also talks to the native Android code for the Adhan, the Qibla compass and GPS.
 
 In index.html, near the bottom, you can see the three script lines:
 
@@ -137,7 +148,7 @@ You could double click index.html, but the service worker and some browser featu
 
 ## Option B: Python
 
-If Python is installed on your PC, open a terminal in the hifz-rafiq folder and type:
+If Python is installed on your PC, open a terminal in the `hifz-rafiq` folder and type:
 
 python -m http.server 8080
 
@@ -242,7 +253,7 @@ You can test this logic without a browser:
 
 node test/test.js
 
-It should print 14 tests passed.
+It should print 44 tests passed.
 
 **Limits to know.** Speech recognition in the browser works best in Chrome on Android and needs internet. Firefox and Safari on iPhone do not support it reliably, so the app shows a friendly message and offers a self check instead. It is also a general Arabic recogniser, not one trained on Quran recitation, so it can make mistakes.
 
@@ -277,7 +288,7 @@ Because progress lives only in the browser, clearing browser data would erase it
 
 The service worker sw.js saves the app files the first time the app is opened. On later visits it serves the saved copies, so the app opens quickly and works offline. Surah text that was already loaded is saved in localStorage, so it is available offline too. Audio and voice checking still need internet.
 
-The manifest tells the phone how to show the app when it is installed: the name Mirqah, the green theme colour and the icons.
+The manifest tells the phone how to show the app when it is installed: the name Mirqah, the indigo theme colour and the icons.
 
 To install on Android, open the app in Chrome, open the menu and choose Add to Home screen or Install app. The About tab also shows an Install button when the browser allows it. On iPhone, open the app in Safari, tap Share, then Add to Home Screen.
 
@@ -289,11 +300,11 @@ This is the everyday workflow: edit, check locally, save to Git, send to GitHub,
 
 Open style.css in VS Code and find this line near the top:
 
---gold:#c9a227;
+--gold:#D4A24C;
 
 Change the colour, for example to a brighter gold:
 
---gold:#d4af37;
+--gold:#E2B766;
 
 Save the file with Ctrl+S and refresh the browser. You will see the new colour.
 
@@ -325,7 +336,7 @@ The first time you push from your PC, a browser window may open asking you to si
 
 GitHub Pages rebuilds the site after each push, usually within a minute or two. Then refresh https://jhabeer.github.io/hifz-rafiq/
 
-One thing to know: because the service worker keeps a saved copy, your phone may show the old version for a little while. Close the app fully and open it again, or refresh twice. If you changed sw.js itself, you can also rename the cache version at the top of sw.js, for example from hifz-rafiq-v1 to hifz-rafiq-v2, so old saved files are cleared.
+One thing to know: because the service worker keeps a saved copy, your phone may show the old version for a little while. Close the app fully and open it again, or refresh twice. If you changed sw.js itself, you can also rename the cache version at the top of sw.js, for example from `mirqah-v8` to `mirqah-v9`, so old saved files are cleared.
 
 ## 7.6 If something breaks
 
@@ -402,13 +413,13 @@ Change the word Today to something like Today's plan, then refresh.
 
 In index.html, inside the About card, add a short sentence about why you built Mirqah. This practises editing HTML text.
 
-# 9. Next steps toward a real Android app
+# 9. How Mirqah became a real Android app
 
-The web app is already installable, which is a good first version. When you are ready for a real Android app that can be shared as an APK or published on the Play Store, there are two main paths.
+The web app is installable on its own, and Mirqah is now also a real Android app that you install from an APK file. It was built with Path A below, so this section explains how that works and what the other path would look like.
 
-## Path A: wrap the PWA with Capacitor
+## Path A: wrap the web app with Capacitor (the path Mirqah uses)
 
-Capacitor takes your existing web app and puts it inside a native Android shell. Your HTML, CSS and JavaScript stay almost the same.
+Capacitor takes your existing web app and puts it inside a native Android shell. Your HTML, CSS and JavaScript stay almost the same. Mirqah already has this set up in the android folder, so you do not need to run these commands again. They are here so you understand how the Android app was made.
 
 1. Install Node.js if you have not already.
 2. In the project folder, run:
@@ -462,6 +473,138 @@ Start with the browser version you have, improve the screens and the learning fl
 2. Week 2: read index.html and style.css from top to bottom, and change the layout a little.
 3. Week 3: read app.js section by section, using the comments as a map, and do exercises 4 to 6.
 4. Week 4: read lib.js and the tests, then change the revision schedule.
-5. After that: try wrapping the app with Capacitor and running it on an Android phone.
+5. After that: install the Android app, read section 11, and explore the native Android code in the android folder.
 
 Small steps and frequent checks work best. Change one thing, refresh, and make sure it still works before moving on. You can do this.
+
+# 11. The Android app in Mirqah v1.1.2
+
+This section explains what the Android app does today and where each part lives, so you can understand it and change it safely.
+
+## 11.1 Download and install the signed Android app
+
+1. On your phone, open the direct download link: https://github.com/jhabeer/hifz-rafiq/releases/download/android-latest/Mirqah.apk
+2. Or open the release page https://github.com/jhabeer/hifz-rafiq/releases/tag/android-latest and tap `Mirqah.apk` under Assets.
+3. Open the downloaded file. If Android says your browser or Files app is not allowed to install unknown apps, tap Settings, turn on Allow from this source, then go back.
+4. Tap Install, or tap Update if Mirqah is already installed. Your progress stays on the phone.
+5. When asked, allow notifications, location and the microphone when you use the features that need them.
+
+On your Samsung Galaxy A54 with One UI:
+
+1. If the install does not start, open Settings, then Security and privacy, then Auto Blocker, and turn Auto Blocker off while you install the APK. Auto Blocker blocks apps installed from outside the Play Store.
+2. If Google Play Protect shows a warning, tap More details, then Install anyway. This is normal for an app installed outside the Play Store.
+3. If an older copy of Mirqah is still on the phone, check Settings, then Apps, and Secure Folder if you use it.
+
+## 11.2 Permanent release signing
+
+Every Android app is signed with a certificate, which works like a digital stamp. Android only lets a new version install over an existing app when both versions carry the same stamp and the new version number is higher.
+
+Early builds were debug builds. The build computer made a new random debug key every time, so Android refused to install an update over the old app. Since v1.1.1, Mirqah is built as a release app and signed with one permanent RSA 2048 bit key. That is why v1.1.2 installs straight over v1.1.1, and every future build will install straight over the app already on your phone.
+
+How it works:
+
+1. The permanent key is a PKCS12 keystore file. It is never stored in the repository. A copy is kept safely outside GitHub, and `.gitignore` blocks keystore files such as `*.p12`, `*.jks` and `*.keystore` from being committed.
+2. GitHub holds four encrypted repository secrets: `MIRQAH_KEYSTORE_BASE64` (the keystore file turned into text), `MIRQAH_KEYSTORE_PASSWORD`, `MIRQAH_KEY_ALIAS` and `MIRQAH_KEY_PASSWORD`.
+3. During a build, `.github/workflows/build-android-apk.yml` decodes the keystore into a temporary file, and `android/app/build.gradle` signs the release APK with it using signature schemes v1, v2 and v3.
+4. The temporary keystore file is deleted at the end of the build.
+
+Never write the keystore passwords, the alias or the keystore text into any file in the repository or into any guide. If the permanent key were ever lost, future updates could no longer install over the installed app, so keep the backup safe.
+
+Version numbers live in `android/app/build.gradle`. In v1.1.2 they are `versionCode 4` and `versionName "1.1.2"`. Before each new release, raise `versionCode` by 1 and update `versionName`.
+
+## 11.3 Native full background Adhan
+
+In the Android app, the Adhan is played by native Android code, so the whole recording plays even when the app is closed or the screen is locked.
+
+The four bundled voices work offline:
+
+1. Makkah, about 3 minutes 25 seconds.
+2. Madinah, about 3 minutes 10 seconds.
+3. Mishary Rashid Alafasy, about 2 minutes 34 seconds.
+4. Dedicated Fajr Adhan, about 3 minutes 43 seconds. It plays at Fajr while Use dedicated Fajr Adhan is turned on.
+
+How the parts work together:
+
+1. `native.js` works out the coming prayer times and sends them to the native plugin `MirqahAdhanPlugin.java`, which passes them to `AdhanScheduler.java`. The scheduler saves them and sets exact alarms with Android AlarmManager.
+2. At prayer time, `AdhanAlarmReceiver.java` starts `AdhanService.java`.
+3. `AdhanService.java` is a foreground service for media playback. It shows an ongoing notification with a Stop Adhan button that is visible on the lock screen, plays the full MP3, and stops by itself when the recording ends.
+4. `AdhanStopReceiver.java` handles the Stop Adhan button.
+5. `AdhanBootReceiver.java` sets the alarms again after the phone restarts, after the app is updated, and when the time zone or clock changes.
+6. In the Prayer tab, Test lock screen Adhan (5s) schedules a test five seconds ahead, so you can lock the screen and hear the full Adhan.
+
+The Java files are in `android/app/src/main/java/com/jabir/mirqah/`. The service and receivers are declared in `android/app/src/main/AndroidManifest.xml`.
+
+To swap a Muezzin recording, keep the same file name and replace the file in both places:
+
+1. `assets/adhan_makkah.mp3`, `assets/adhan_madinah.mp3`, `assets/adhan_mishary.mp3` and `assets/adhan_fajr.mp3`, used by the web app and copied into the Android app by `npm run build:web`.
+2. `android/app/src/main/res/raw/adhan_makkah.mp3`, `android/app/src/main/res/raw/adhan_madinah.mp3`, `android/app/src/main/res/raw/adhan_mishary.mp3` and `android/app/src/main/res/raw/adhan_fajr.mp3`, played by the native Adhan service.
+
+Android resource names in `res/raw` must be lowercase letters, numbers and underscores only, and must end in `.mp3`.
+
+To add a new Muezzin voice:
+
+1. Add the MP3 to `assets/` and to `android/app/src/main/res/raw/` with the same new lowercase name, for example `adhan_newvoice.mp3`.
+2. Add the name to the allowed list in `sanitizeSound` and a display name in `voiceLabel` in `AdhanService.java`.
+3. Add the name to `VALID_VOICES` in `native.js` and to `ADHAN_FILES` in `app.js`.
+4. Add an option for it in the Adhan voice list (`id="adhanVoice"`) in `index.html`.
+5. Run `node test/test.js`, then commit and push.
+
+## 11.4 Native True North Qibla compass and GPS
+
+The Qibla card in the Prayer tab shows the Qibla bearing from True North, the distance to Makkah, your phone heading, and a live compass accuracy badge.
+
+Inside the Android app, the compass and GPS come from `MirqahCompassPlugin.java` in `android/app/src/main/java/com/jabir/mirqah/`. It is registered in `MainActivity.java`, and `native.js` connects it to the Qibla card in `app.js`.
+
+How the compass stays accurate:
+
+1. It uses the phone rotation vector sensor (`TYPE_ROTATION_VECTOR`), which combines the hardware sensors. If the phone has no rotation vector sensor, it falls back to the accelerometer and the magnetometer together.
+2. It corrects the reading from magnetic north to True North with Android `GeomagneticField`, using your latitude, longitude and the current date. The Qibla bearing is also measured from True North, so the two match.
+3. It adjusts for the screen rotation, so the heading stays right if the phone is turned sideways.
+4. It smooths the heading with a circular filter, so the needle moves steadily and does not jump when the heading passes between 359 and 0 degrees. The smoothing strength is `SMOOTH_ALPHA`, and updates are sent about 25 times a second.
+5. It reports the sensor accuracy. The badge shows High accuracy, Medium accuracy, Low accuracy with a calibrate hint, or Needs calibration. When accuracy is low, it asks you to move the phone in a figure 8 away from magnets or metal cases. If the phone is tilted more than 60 degrees, it asks you to hold the phone flat.
+
+How GPS location works:
+
+1. Use my phone location and Update GPS location both call `getCurrentLocation` in `MirqahCompassPlugin.java` inside the Android app.
+2. It asks for location permission if needed, and tells you clearly if Location is turned off on the phone.
+3. It asks Android `LocationManager` for a fresh fix, preferring the fused provider on Android 12 and newer, then GPS, then network location.
+4. If no fresh fix arrives within 12 seconds, it uses the most recent saved fix and marks it as a last GPS fix. If there is none, it asks you to step near a window or outdoors and try again.
+5. The new coordinates update the prayer times, the Qibla bearing and the True North correction, and the card shows the accuracy in metres.
+6. In a normal browser, the same buttons use the browser location instead.
+
+For Salah, hold the phone flat, keep it away from magnets, metal and chargers, calibrate with a figure 8 when the badge asks, and use a fresh GPS location.
+
+## 11.5 Arabic typography and spacing rules
+
+Arabic letters in the Amiri Quran font have tall marks above and deep strokes below, such as the tails of Meem, Yaa, Jeem, Haa, Khaa, Ayn and Ghayn. If a line is too short, these strokes can overlap the English label under the letter. In v1.1.2 the spacing was widened everywhere Arabic appears. The rules are in `style.css`:
+
+1. `.arabic` uses `line-height:2.3` for Quran text.
+2. `.ar-tile .ar-ch` (alphabet tiles) uses `display:block`, `line-height:2.1`, `min-height:58px` and `padding:2px 0 10px`, and `.ar-tile .ar-nm` puts the English name below with `margin-top:2px`.
+3. `.form-box .fb-ar` (letter forms) uses `line-height:2.1` with `padding:2px 0 8px`.
+4. `.vowel-big` (vowel cards) uses `line-height:2.1` with `padding:6px 0`.
+5. `.join-parts` and `.join-word` (joining words) use `line-height:2.0`.
+6. `.quiz-arabic` (quiz prompts) uses `line-height:2.0` with `padding:8px 0 12px`.
+7. `.bismillah` and `button.bismillah` use `line-height:2.0`.
+8. `.heard` (what the microphone heard in Recite) uses `line-height:1.9`.
+9. `.tj-note-ar` (Tajweed notes) uses `line-height:1.9`.
+
+When you add a new Arabic card or tab:
+
+1. Use the Amiri Quran font stack, as the rules above do.
+2. Give the Arabic element `display:block`, a `line-height` of about 2.0 or more, and some padding below it.
+3. Never set a fixed height with overflow hidden on an Arabic element, because that cuts off tall marks and descenders.
+4. Check the new screen on your phone with deep letters such as Meem, Yaa, Jeem, Haa and Ayn.
+5. Run `node test/test.js`. One test checks that the alphabet tiles keep their descender spacing.
+
+## 11.6 Tests and the automatic build
+
+1. Run the tests with `node test/test.js`. All 44 tests should pass.
+2. `npm run build:web` copies the web files and the `assets` folder into `www`.
+3. `npx cap copy android` copies `www` into the Android project.
+4. GitHub Actions then builds the signed release APK with `./gradlew assembleRelease`.
+5. The workflow checks the APK with `apksigner verify`, which confirms the signature, and with `aapt2 dump badging`, which shows the package name, `versionCode` and `versionName`. It also checks that the app is not marked debuggable.
+6. The signed `Mirqah.apk` is published on the `android-latest` release.
+
+The workflow only runs when app files change, such as HTML, CSS, JavaScript, assets, the android folder or the workflow file. Editing only the guide files (`.md`) does not start a new build.
+
+To build on your own computer, follow the same steps, then run `cd android` and `./gradlew assembleRelease`. The APK is at `android/app/build/outputs/apk/release/app-release.apk`. It is signed only if the keystore is available through `MIRQAH_KEYSTORE_PATH`, `MIRQAH_KEYSTORE_PASSWORD`, `MIRQAH_KEY_ALIAS` and `MIRQAH_KEY_PASSWORD`. Without it, the release APK is not signed and will not install, so for everyday use simply download the signed `Mirqah.apk` that GitHub builds.
