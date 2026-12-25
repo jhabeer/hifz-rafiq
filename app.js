@@ -98,11 +98,11 @@
 
   // ---------- audio ----------
   // Inside the Android app, recitation runs in MirqahRecitationService (native foreground MediaPlayer)
-  // so it keeps playing smoothly when the screen closes, auto-advances ayahs with a natural 1.2s pause,
+  // so it keeps playing smoothly when the screen closes, auto-advances ayahs with a natural 0.5s pause,
   // auto-resumes after transient interruptions, and continues from the exact ayah and position.
-  // On the web/PWA, two HTML5 audio players take turns with the same 1.2s pause and bookmark resume.
+  // On the web/PWA, two HTML5 audio players take turns with the same 0.5s pause and bookmark resume.
   var SURAH_STARTS = SURAHS.map(function (x) { return x.s; });
-  var VERSE_GAP_MS = 1200;
+  var VERSE_GAP_MS = 500;
   var BOOKMARK_KEY = "hifzrafiq.audioBookmark.v1";
 
   function reciterId() { return L.reciterById(state.settings.reciter || L.DEFAULT_RECITER).id; }
@@ -382,7 +382,7 @@
       return;
     }
 
-    // Web / PWA fallback with dual-player preloading, 1.2s verse gap, and bookmark resume.
+    // Web / PWA fallback with dual-player preloading, 0.5s verse gap, and bookmark resume.
     var token = playToken;
     queue = tracks;
     qi = start.startIndex;

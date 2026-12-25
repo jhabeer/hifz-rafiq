@@ -540,7 +540,7 @@ t("v1.1.3: native Android Arabic speech plugin, TTS_SERVICE query, and no browse
   assert.ok(app.includes("translate.googleapis.com/translate_tts"), "online Arabic pronunciation fallback");
   assert.ok(app.includes("Android Settings > Text-to-speech"), "helpful message when no Arabic voice");
   const gradle = fs.readFileSync(path.join(ROOT, "android/app/build.gradle"), "utf8");
-  assert.ok(gradle.includes("versionCode 7") && gradle.includes('versionName "1.1.5"'));
+  assert.ok(gradle.includes("versionCode 8") && gradle.includes('versionName "1.1.6"'));
 });
 
 t("v1.1.3: native bridge speakArabic resolves plugin results and stays inactive on the web", async () => {
@@ -586,7 +586,7 @@ t("v1.1.5: MirqahRecitationService & MirqahAudioPlugin registered with mediaPlay
   assert.ok(svc.includes("AUDIOFOCUS_GAIN") && svc.includes("resumeInternal()"));
   assert.ok(svc.includes("MediaSession") && svc.includes("Notification.MediaStyle"));
   assert.ok(svc.includes("PlaybackParams"));
-  assert.ok(svc.includes("VERSE_GAP_MS = 1200L"));
+  assert.ok(svc.includes("VERSE_GAP_MS = 500L"));
   assert.ok(svc.includes("RECEIVER_NOT_EXPORTED"));
 
   const plg = fs.readFileSync(path.join(ROOT, "android/app/src/main/java/com/jabir/mirqah/MirqahAudioPlugin.java"), "utf8");
@@ -597,7 +597,7 @@ t("v1.1.5: MirqahRecitationService & MirqahAudioPlugin registered with mediaPlay
   assert.ok(plg.includes('notifyListeners("playbackState"') && plg.includes('notifyListeners("trackChanged"'));
 
   const app = fs.readFileSync(path.join(ROOT, "app.js"), "utf8");
-  assert.ok(app.includes("var VERSE_GAP_MS = 1200;"));
+  assert.ok(app.includes("var VERSE_GAP_MS = 500;"));
   assert.ok(app.includes("syncNativeAudioFromService"));
   assert.ok(app.includes("BOOKMARK_KEY"));
 });
@@ -641,6 +641,26 @@ t("v1.1.5: buildRecitationQueue and resolveResumeStart handle Bismillah, repeats
   // Same ayah at 0.2s (not yet meaningfully started) starts fresh
   const r4 = N.resolveResumeStart(q, { queueId: "surah:2", surah: 2, ayah: 0, bismillah: true, index: 0, repeat: 1, positionMs: 200, reciter: "ar.alafasy" }, { queueId: "surah:2", reciter: "ar.alafasy", repeatEach: 1 });
   assert.strictEqual(r4.resumed, false);
+});
+
+t("v1.1.6: Adhan uses alarm clock alarms and hardware volume keys stop the playing Adhan", () => {
+  const dir = path.join(ROOT, "android/app/src/main/java/com/jabir/mirqah/");
+  const sched = fs.readFileSync(dir + "AdhanScheduler.java", "utf8");
+  assert.ok(sched.includes("am.setAlarmClock(new AlarmManager.AlarmClockInfo(triggerAtMs, showIntent), pi)"));
+  assert.ok(sched.includes("MainActivity.class"));
+  assert.ok(sched.includes("setExactAndAllowWhileIdle") && sched.includes("setAndAllowWhileIdle"), "fallbacks kept");
+  const man = fs.readFileSync(path.join(ROOT, "android/app/src/main/AndroidManifest.xml"), "utf8");
+  assert.ok(man.includes("android.permission.USE_EXACT_ALARM"));
+  const svc = fs.readFileSync(dir + "AdhanService.java", "utf8");
+  assert.ok(svc.includes("setPlaybackToRemote") && svc.includes("VolumeProvider"));
+  assert.ok(svc.includes("android.media.VOLUME_CHANGED_ACTION"));
+  assert.ok(svc.includes("EXTRA_PREV_VOLUME_STREAM_VALUE"));
+  assert.ok(/public void onDestroy\(\) \{\s*stopVolumeKeyWatch\(\)/.test(svc), "receiver and session released in onDestroy");
+  const main = fs.readFileSync(dir + "MainActivity.java", "utf8");
+  assert.ok(main.includes("dispatchKeyEvent") && main.includes("KEYCODE_VOLUME_UP") && main.includes("KEYCODE_VOLUME_DOWN"));
+  const sw = fs.readFileSync(path.join(ROOT, "sw.js"), "utf8");
+  assert.ok(sw.includes('mirqah-v11'));
+  assert.ok(!fs.readFileSync(path.join(ROOT, "app.js"), "utf8").includes("posthog"), "no PostHog in this build");
 });
 
 console.log("\n" + passed + " tests passed");

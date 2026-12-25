@@ -5,14 +5,21 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.ServiceInfo;
 import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
 import android.media.AudioManager;
 import android.media.MediaPlayer;
+import android.media.VolumeProvider;
+import android.media.session.MediaSession;
+import android.media.session.PlaybackState;
 import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
@@ -44,6 +51,9 @@ public class AdhanService extends Service {
     private PowerManager.WakeLock wakeLock;
     private AudioManager audioManager;
     private AudioFocusRequest audioFocusRequest;
+    private MediaSession mediaSession;
+    private BroadcastReceiver volumeReceiver;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     public static boolean isPlaying() {
         return playing;
@@ -185,6 +195,7 @@ public class AdhanService extends Service {
             mediaPlayer.prepare();
             playing = true;
             mediaPlayer.start();
+            startVolumeKeyWatch();
         } catch (Exception e) {
             stopPlaybackAndSelf();
         }
@@ -265,7 +276,120 @@ public class AdhanService extends Service {
         }
     }
 
+    /**
+     * Lets a hardware Volume Up or Volume Down press stop the Adhan right away, like a phone alarm,
+     * even when the screen is locked or the app is closed.
+     *
+     * 1) An active MediaSession with a remote VolumeProvider receives the volume keys directly.
+     * 2) A VOLUME_CHANGED_ACTION receiver, registered only while the Adhan plays, is a backup for
+     *    phones that still change the alarm stream volume.
+     * MainActivity.dispatchKeyEvent covers presses while the app is open in front.
+     */
+    private void startVolumeKeyWatch() {
+        stopVolumeKeyWatch();
+        try {
+            audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            int max = 15;
+            int cur = 7;
+            if (audioManager != null) {
+                max = Math.max(1, audioManager.getStreamMaxVolume(AudioManager.STREAM_ALARM));
+                cur = audioManager.getStreamVolume(AudioManager.STREAM_ALARM);
+            }
+            final int current = cur;
+            VolumeProvider provider = new VolumeProvider(VolumeProvider.VOLUME_CONTROL_RELATIVE, max, current) {
+                @Override
+                public void onAdjustVolume(int direction) {
+                    if (direction == AudioManager.ADJUST_RAISE || direction == AudioManager.ADJUST_LOWER
+                        || direction == AudioManager.ADJUST_MUTE || direction == AudioManager.ADJUST_TOGGLE_MUTE) {
+                        // Keep the reported level steady so repeated presses keep reaching us.
+                        setCurrentVolume(current);
+                        requestStopFromVolumeKey();
+                    }
+                }
+
+                @Override
+                public void onSetVolumeTo(int volume) {
+                    if (volume != current) {
+                        setCurrentVolume(current);
+                        requestStopFromVolumeKey();
+                    }
+                }
+            };
+            mediaSession = new MediaSession(this, "MirqahAdhan");
+            mediaSession.setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS | MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS);
+            mediaSession.setPlaybackToRemote(provider);
+            mediaSession.setPlaybackState(new PlaybackState.Builder()
+                .setActions(PlaybackState.ACTION_STOP | PlaybackState.ACTION_PAUSE)
+                .setState(PlaybackState.STATE_PLAYING, PlaybackState.PLAYBACK_POSITION_UNKNOWN, 1f)
+                .build());
+            mediaSession.setCallback(new MediaSession.Callback() {
+                @Override
+                public void onStop() {
+                    requestStopFromVolumeKey();
+                }
+
+                @Override
+                public void onPause() {
+                    requestStopFromVolumeKey();
+                }
+            });
+            mediaSession.setActive(true);
+        } catch (Exception ignored) {
+            releaseMediaSession();
+        }
+
+        try {
+            volumeReceiver = new BroadcastReceiver() {
+                @Override
+                public void onReceive(Context context, Intent intent) {
+                    if (intent == null || !"android.media.VOLUME_CHANGED_ACTION".equals(intent.getAction())) return;
+                    int now = intent.getIntExtra("android.media.EXTRA_VOLUME_STREAM_VALUE", -1);
+                    int prev = intent.getIntExtra("android.media.EXTRA_PREV_VOLUME_STREAM_VALUE", -1);
+                    if (now < 0 || prev < 0 || now == prev) return; // ignore repeats with no real change
+                    requestStopFromVolumeKey();
+                }
+            };
+            IntentFilter filter = new IntentFilter("android.media.VOLUME_CHANGED_ACTION");
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(volumeReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+            } else {
+                registerReceiver(volumeReceiver, filter);
+            }
+        } catch (Exception ignored) {
+            volumeReceiver = null;
+        }
+    }
+
+    private void requestStopFromVolumeKey() {
+        mainHandler.post(() -> {
+            if (playing) stopPlaybackAndSelf();
+        });
+    }
+
+    private void releaseMediaSession() {
+        if (mediaSession != null) {
+            try {
+                mediaSession.setActive(false);
+                mediaSession.release();
+            } catch (Exception ignored) {
+            }
+            mediaSession = null;
+        }
+    }
+
+    private void stopVolumeKeyWatch() {
+        if (volumeReceiver != null) {
+            try {
+                unregisterReceiver(volumeReceiver);
+            } catch (Exception ignored) {
+            }
+            volumeReceiver = null;
+        }
+        releaseMediaSession();
+    }
+
     private void stopPlaybackAndSelf() {
+        stopVolumeKeyWatch();
         releasePlayer();
         abandonAudioFocus();
         releaseWakeLock();
@@ -275,6 +399,7 @@ public class AdhanService extends Service {
 
     @Override
     public void onDestroy() {
+        stopVolumeKeyWatch();
         releasePlayer();
         abandonAudioFocus();
         releaseWakeLock();

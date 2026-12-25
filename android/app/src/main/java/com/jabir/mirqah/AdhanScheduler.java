@@ -111,14 +111,33 @@ public final class AdhanScheduler {
     private static void scheduleAlarm(Context context, AlarmManager am, int id, String prayer, String label, String timeText, String sound, long triggerAtMs) {
         PendingIntent pi = buildAlarmPendingIntent(context, id, prayer, label, timeText, sound);
         boolean canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms();
-        try {
-            if (canExact) {
-                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pi);
-            } else {
-                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pi);
+        if (canExact) {
+            // Alarm clock alarms are exempt from Doze and app standby limits, so the Adhan rings on time
+            // on Samsung One UI (Android 14/15) even when the app is in deep sleep.
+            try {
+                Intent show = new Intent(context, MainActivity.class);
+                show.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                PendingIntent showIntent = PendingIntent.getActivity(
+                    context,
+                    id,
+                    show,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+                );
+                am.setAlarmClock(new AlarmManager.AlarmClockInfo(triggerAtMs, showIntent), pi);
+                return;
+            } catch (SecurityException ignored) {
+                // Fall through to the older exact alarm path.
+            } catch (Exception ignored) {
             }
-        } catch (SecurityException e) {
+            try {
+                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pi);
+                return;
+            } catch (SecurityException ignored) {
+            }
+        }
+        try {
             am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pi);
+        } catch (Exception ignored) {
         }
     }
 

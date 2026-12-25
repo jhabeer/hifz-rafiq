@@ -1,9 +1,11 @@
 package com.jabir.mirqah;
 
 import android.Manifest;
+import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.view.KeyEvent;
 import android.webkit.GeolocationPermissions;
 import android.webkit.PermissionRequest;
 
@@ -44,6 +46,25 @@ public class MainActivity extends BridgeActivity {
         if (bridge != null && bridge.getWebView() != null) {
             bridge.getWebView().setWebChromeClient(new HifzChromeClient(bridge));
         }
+    }
+
+    /** Pressing Volume Up or Volume Down while the Adhan plays stops it, like a phone alarm. */
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        int code = event.getKeyCode();
+        if ((code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN || code == KeyEvent.KEYCODE_VOLUME_MUTE)
+            && AdhanService.isPlaying()) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+                try {
+                    Intent stop = new Intent(this, AdhanService.class);
+                    stop.setAction(AdhanService.ACTION_STOP);
+                    startService(stop);
+                } catch (Exception ignored) {
+                }
+            }
+            return true;
+        }
+        return super.dispatchKeyEvent(event);
     }
 
     private boolean granted(String permission) {

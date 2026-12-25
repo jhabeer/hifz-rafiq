@@ -67,7 +67,7 @@ public class MirqahRecitationService extends Service {
     private static final String CHANNEL_ID = "mirqah_recitation_v1";
     private static final int NOTIF_ID = 42002;
     private static final long WAKELOCK_TIMEOUT_MS = 4L * 60L * 60L * 1000L; // 4 hours, refreshed per track
-    private static final long VERSE_GAP_MS = 1200L; // natural breath pause between consecutive verses
+    private static final long VERSE_GAP_MS = 500L; // natural breath pause between consecutive verses
 
     public interface StateListener {
         void onPlaybackState(JSObject state);
@@ -482,7 +482,7 @@ public class MirqahRecitationService extends Service {
         consecutiveErrors = 0;
         savedPositionMs = 0;
 
-        // Repeat the same ayah natively after a natural 1.2s pause without refetching over the network.
+        // Repeat the same ayah natively after a natural 0.5s pause without refetching over the network.
         if (!track.bismillah && currentRepeat < repeatEach && mediaPlayer != null && isPrepared) {
             currentRepeat++;
             final MediaPlayer mpRef = mediaPlayer;
@@ -512,7 +512,7 @@ public class MirqahRecitationService extends Service {
 
         long nextStartAt = SystemClock.uptimeMillis() + VERSE_GAP_MS;
 
-        // Advance to next track natively even while screen is locked (buffers during the 1.2s pause).
+        // Advance to next track natively even while screen is locked (buffers during the 0.5s pause).
         if (currentIndex + 1 < queue.size()) {
             playTrackAt(currentIndex + 1, 1, 0, true, nextStartAt);
             return;
